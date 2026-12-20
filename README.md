@@ -10,7 +10,11 @@
   Original <a href="https://github.com/vprodan/dota-2-launcher">Dota 2 Launcher</a> by <a href="https://github.com/vprodan">Vadym Prodan (vprodan)</a> and contributors
 </p>
 <p align="center">
-  <a href="https://github.com/hnalpha323/dota-2-launcher/actions/workflows/build.yml"><strong>Get the Intel build</strong></a> ·
+  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip"><img src="docs/images/download-intel.svg" width="326" height="50" alt="Download Dota 2 Launcher 1.2.0 for Intel Mac (ZIP)"></a><br>
+  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.2.0">Version 1.2.0</a> · 71.4 MiB · <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip.sha256">SHA-256</a>
+</p>
+<p align="center">
+  <a href="#install">Install</a> ·
   <a href="#first-launch">First launch</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#performance">Performance</a> ·
@@ -30,13 +34,23 @@ With Dota closed, the launcher builds the MoltenVK and Metal caches from your ga
 
 ## Install
 
-1. Sign in to GitHub and open [Intel builds](https://github.com/hnalpha323/dota-2-launcher/actions/workflows/build.yml). Choose the latest successful run on `main`.
-2. Under **Artifacts**, download **Dota2LauncherIntel**. Unzip it, then unzip the app inside. Use Downloads to avoid sync services changing the file metadata.
-3. Drag **Dota 2 Launcher Intel.app** into Applications. Control-click it and choose **Open**.
+1. [Download Dota2LauncherIntel-1.2.0.zip](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip). No GitHub account is required.
+2. Unzip once in Downloads. Drag **Dota 2 Launcher Intel.app** into Applications.
+3. Control-click the app and choose **Open**. The app is signed ad hoc and has no Apple notarization. If blocked, dismiss the warning and use **System Settings → Privacy & Security → Open Anyway** only if you trust the build. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
-The app is signed ad hoc and has no Apple notarization. If blocked, dismiss the warning and use **System Settings → Privacy & Security → Open Anyway** only if you trust the build. [Apple’s instructions](https://support.apple.com/en-us/102445)
+<details>
+<summary><strong>Verify the download</strong></summary>
 
-This fork keeps [build artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) for 14 days. If the download has expired, [build from source](#build-from-source).
+Download the [checksum file](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip.sha256) to the same folder as the ZIP. In Terminal, run the following commands if both files are in Downloads.
+
+```sh
+cd ~/Downloads
+shasum -a 256 -c Dota2LauncherIntel-1.2.0.zip.sha256
+```
+
+Look for `Dota2LauncherIntel-1.2.0.zip: OK`. If the checksum fails, discard the ZIP and download it again from the [release page](https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.2.0).
+
+</details>
 
 ## First launch
 
