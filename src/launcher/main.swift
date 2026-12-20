@@ -181,7 +181,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         if quitNow && !busy && stopping == nil && !launched && window != nil {
             log("the game quit: checking the caches again")
             notice = nil
-            startWork(autoStartAfter: false)
+            startWork(afterGame: true)
             return
         }
         if changed { refresh() }
@@ -330,6 +330,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
     func buildMenu() {
         let menu = NSMenu()
         menu.addItem(withTitle: "About \(appName)", action: #selector(showAbout(_:)), keyEquivalent: "").target = self
+        if !previewMode && !viaSteamOption {
+            menu.addItem(withTitle: "Undo Last Vulkan Merge…", action: #selector(undoLastMerge(_:)), keyEquivalent: "").target = self
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let item = NSMenuItem()
@@ -345,6 +348,37 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     /// The standard About panel: icon, name, version and a link to the project page.
+    @objc func undoLastMerge(_ sender: Any?) {
+        guard !previewMode, !viaSteamOption else { return }
+        func explain(_ text: String) {
+            let alert = NSAlert()
+            alert.messageText = text
+            alert.runModal()
+        }
+        guard !busy, !launched, !gameRunning, !isRunning("dota2") else {
+            explain("Quit Dota and wait for shader work to finish first.")
+            return
+        }
+        guard fm.fileExists(atPath: mergeStore.backup.appendingPathComponent("receipt.json").path) else {
+            explain("There is no previous Vulkan merge to undo.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Restore the previous Vulkan cache?"
+        alert.informativeText = "This removes the entries added by the last merge. The original backup and Apple’s Metal cache stay in place."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Restore")
+        guard alert.runModal() == .alertSecondButtonReturn, !busy, !launched else { return }
+        let held = acquireRebuildLock()
+        guard let lock = held.lock else { explain(held.failure ?? "Cache is busy."); return }
+        let failure = undoCacheMerge()
+        lock.release()
+        state = readState()
+        notice = failure ?? "Restored the Vulkan cache from before the last merge."
+        refresh()
+        if let failure = failure { explain(failure) }
+    }
+
     @objc func showAbout(_ sender: Any?) {
         let centered = NSMutableParagraphStyle()
         centered.alignment = .center
@@ -782,9 +816,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     // MARK: Work
 
-    /// The check and the work that is due. `autoStartAfter`: the automatic start may follow (not for the check after the game
-    /// quit: it must not start the game again).
-    func startWork(autoStartAfter: Bool = true) {
+    /// A watched game exit can merge the saved Vulkan cache and must never relaunch Dota.
+    func startWork(afterGame: Bool = false) {
         Work.reset() // a Skip and play before stopped the earlier work; that work has ended (startWork runs only when idle)
         busy = true
         stoppedForGame = false
@@ -801,7 +834,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 let mainNow = dueWorkStartsNow(due, autoBuild: self.defaults.bool(forKey: autoBuildKey), requested: requested)
                 return mainNow && self.busy && !self.stoppedForGame
             }
-            let failure = rebuildNext ? self.runRebuild(forceRebuild: force) : nil
+            let failure = rebuildNext ? self.runRebuild(forceRebuild: force, afterGame: afterGame) : nil
             let after = readState()
             DispatchQueue.main.async {
                 if self.skipped { // Skip and play: the stopped work has ended; now the game starts
@@ -815,7 +848,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 if self.stoppedForGame && !self.terminatePending { self.stopping = nil }
                 self.workFinished(after)
                 // not after work that failed or was stopped (nothing due any more is no failure)
-                if autoStartAfter { self.autoStartIfWanted(workFailed: failure != nil && failure != nothingDue) }
+                if !afterGame { self.autoStartIfWanted(workFailed: failure != nil && failure != nothingDue) }
                 self.notifyWorkEnd()
             }
         }
@@ -828,7 +861,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         lastWorkEnd = nil
         let inFront = window != nil && window.isVisible && !window.isMiniaturized && window.isKeyWindow && NSApp.isActive && !NSApp.isHidden
         guard !quiet, !previewMode, let text = workEndNotification(end, windowInFront: inFront, gameStarting: launched) else { return }
-        WorkAlert.shared.post(text)
+        WorkAlert.shared.post(end.ran == .blob && end.failure == nil ? (mergeNotice ?? text) : text)
     }
 
     func workFinished(_ after: CacheState) {
@@ -932,7 +965,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     /// The due work on this thread; returns its failure (nil: done; nothingDue: nothing was due under the lock).
     @discardableResult
-    func runRebuild(forceRebuild: Bool) -> String? {
+    func runRebuild(forceRebuild: Bool, afterGame: Bool) -> String? {
         let snapshot: CacheState = DispatchQueue.main.sync {
             self.beginProgress(startingAt: self.state.resume?.fraction ?? 0)
             self.bar.doubleValue = 0
@@ -941,7 +974,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
         let started = Date()
         log("rebuild: \(snapshot.levelPlan.isPutBack ? snapshot.levelPlan.summary : snapshot.rebuildReason ?? snapshot.updateDue.map { "update check: \($0)" } ?? "?")")
-        let result = runDueWork(forceRebuild: forceRebuild, approved: snapshot) { step in
+        let result = runDueWork(forceRebuild: forceRebuild, afterGame: afterGame, approved: snapshot) { step in
             DispatchQueue.main.async { self.showStep(step) }
         }
         // a stop by the game watcher reads as such, not as a bare "stopped"
@@ -953,10 +986,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
             log(failure == nothingDue ? "rebuild: nothing due any more" : failure == otherWorkDue ? "rebuild: \(failure)"
                 : "\(ran == .putBack || ran == .blob ? "put-back" : "rebuild") failed: \(failure)")
         } else {
-            log("\(ran == .putBack || ran == .blob ? "put-back" : "rebuild") done in \(seconds) s; installed \(fileSize(liveBlob)) bytes")
+            log("\(mergeNotice != nil ? "post-game check" : ran == .putBack || ran == .blob ? "put-back" : "rebuild") done in \(seconds) s; installed \(fileSize(liveBlob)) bytes")
         }
         guard stillWanted else { return failure ?? "stopped" } // the user pressed Skip: the game starts once this ends
-        let text = deltaQuarantineNotice.flatMap { failure == nil ? $0 : nil }
+        let text = (mergeNotice ?? deltaQuarantineNotice).flatMap { failure == nil ? $0 : nil }
             ?? dueWorkNotice(failure: failure, ran: ran, seconds: seconds, interruption: failure.map(isInterruption) ?? false)
         let end = WorkEnd(failure: failure, ran: ran, rest: snapshot.restDue, seconds: elapsed,
                           interruption: failure.map(isInterruption) ?? false)
@@ -1123,7 +1156,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         default: notice = "Dota 2 compiled its new shaders once; later starts skip that."
         }
         if !viaSteamOption { startGameWatcher() }
-        if reason == "game quit" { startWork(autoStartAfter: false); return } // the check after the game, as gameWatched
+        if reason == "game quit" { startWork(afterGame: true); return } // the check after the game, as gameWatched
         if quitAfterStartIfWanted(startedByApp: true, running: running) { return }
         refresh()
     }
@@ -1206,6 +1239,8 @@ let usage = "usage: Dota2Launcher [--quiet] [game command...]   (the window)\n" 
     "       installs the first tier: duration depends on the Mac; the full set is the window's\n" +
     "       \"Build the full set\")\n" +
     "       Dota2Launcher --prepare   (Invoker export and rules only: no replay, nothing installed)\n" +
+    "       Dota2Launcher --undo-merge   (restore the verified cache from before the last merge)\n" +
+    "       Dota2Launcher --merge-after-game   (process a changed game save without launching Dota)\n" +
     "       Dota2Launcher --repair   (put back the shader cache the last rebuild installed, if it changed)\n" +
     "       Dota2Launcher --clean [remove]   (remove the shader caches the app built: its file in the game, Apple's Metal\n" +
     "       cache for Dota, the app's caches folder; the game's own file from before goes back, not with remove; not while\n" +
@@ -1313,6 +1348,21 @@ func commandLine(_ action: String) -> Never {
         print(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
         print("stamp: \(currentStamp(macos: macOSBuild(), list: storedStamp()?.set("list")).text)")
         exit(result.status == 0 ? 0 : 1)
+    case "--undo-merge", "--merge-after-game":
+        guard launchFlags.partialFolders == nil else { print("Redirect all four folders together for a cache test."); exit(2) }
+        guard !isRunning("dota2") else { print("Quit Dota 2 first."); exit(1) }
+        if action == "--undo-merge" {
+            lockForCommand()
+            if let failure = undoCacheMerge() { print(failure); exit(1) }
+            print("Previous shader cache restored.")
+            exit(0)
+        }
+        let fresh = readState()
+        guard fresh.restoreBlob else { print("No changed game cache eligible for merging."); exit(0) }
+        stopWorkWhenGameAppears()
+        let failure = runDueWork(afterGame: true, approved: fresh) { if case .preparing(let text) = $0 { print(text) } }
+        print(failure ?? mergeNotice ?? "Done")
+        exit(failure == nil ? 0 : 1)
     case "--repair": // the blob changed since the rebuild: put back the kept copy (seconds), no rebuild
         guard state.restoreBlob else { print(state.rebuildReason.map { "nothing to put back; \($0)" } ?? "shader cache unchanged since the rebuild"); exit(state.rebuildReason == nil ? 0 : 1) }
         lockForCommand()
@@ -1543,7 +1593,7 @@ while let first = arguments.first, first.hasPrefix("--") {
     case "--preview": // the window with no side effect (Launcher.startPreview); no window restoration either
         previewMode = true
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
-    case "--info", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint", "--plan", "--diff", "--delta-run", "--tier-run":
+    case "--info", "--rebuild", "--prepare", "--derive", "--repair", "--merge-after-game", "--undo-merge", "--clean", "--update", "--fingerprint", "--plan", "--diff", "--delta-run", "--tier-run":
         commandLine(first)
     case "--system", "--system-json": // read-only Mac facts and one sample, optionally of a process (SystemInfo.swift)
         let facts = readSystemFacts()

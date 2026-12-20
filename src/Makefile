@@ -135,7 +135,7 @@ readme-icons: launcher/icon.swift launcher/icon.json
 # The version in Info.plist comes from appVersion in launcher/Core.swift (one place).
 APP_VERSION := $(shell sed -n 's/^let appVersion = "\(.*\)"/\1/p' launcher/Core.swift)
 # The app's Swift sources.
-LAUNCHER_SOURCES := main.swift Core.swift Invoker.swift Incremental.swift Update.swift SystemInfo.swift Sections.swift FullSet.swift CleanCache.swift Help.swift DockProgress.swift WorkAlert.swift
+LAUNCHER_SOURCES := main.swift Core.swift CacheMerge.swift MergeStore.swift Invoker.swift Incremental.swift Update.swift SystemInfo.swift Sections.swift FullSet.swift CleanCache.swift Help.swift DockProgress.swift WorkAlert.swift
 # $(1) = app bundle, $(2) = bundle identifier, $(3) = name.
 define LAUNCHER_PLIST
 	@printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' \
@@ -177,7 +177,7 @@ test: bin/tests/incremental-tests bin/tests/rules-tests bin/tests/radeon-tests
 bin/tests/radeon-tests: tests/radeon.c radeon.h
 	@mkdir -p bin/tests
 	xcrun --sdk macosx clang $(X86) -Wextra -Werror $< -o $@
-bin/tests/incremental-tests: launcher/Incremental.swift launcher/Help.swift tests/main.swift
+bin/tests/incremental-tests: launcher/Incremental.swift launcher/Help.swift launcher/MergeStore.swift tests/main.swift
 	@mkdir -p bin/tests
 	xcrun --sdk macosx swiftc -O -target x86_64-apple-macos15.0 $^ -o $@
 # Invoker's shader-quality and tier table rules (invoker-rules.h) on fixtures; C++ only (no Swift): `make -C src bin/tests/rules-tests`.

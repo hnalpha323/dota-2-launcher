@@ -832,9 +832,10 @@ var lastDueWork: DueWork?
 /// Runs what is due (put-back, blob restore, update check, full rebuild) under the single-instance lock, and keeps the
 /// failure memory: a failure is remembered under its key, a success clears it; stops are not failures. The state is read
 /// again under the lock (`forceRebuild` as for the caller's readState): another copy may have done the work meanwhile.
-func runDueWork(forceRebuild: Bool = false, approved: CacheState? = nil,
+func runDueWork(forceRebuild: Bool = false, afterGame: Bool = false, approved: CacheState? = nil,
                 progress: @escaping (RebuildProgress) -> Void) -> String? {
     deltaQuarantineNotice = nil
+    mergeNotice = nil
     lastDueWork = nil
     let (lock, lockFailure) = acquireRebuildLock()
     guard let held = lock else { return lockFailure }
@@ -856,7 +857,7 @@ func runDueWork(forceRebuild: Bool = false, approved: CacheState? = nil,
         lastDueWork = .update
         failure = runUpdateCheck(stored: stored, progress: progress)
     } else {
-        failure = rebuildCaches(state: state, progress: progress)
+        failure = rebuildCaches(state: state, afterGame: afterGame, progress: progress)
     }
     // a helper ended by Skip or Quit (Work.stop) fails with its exit status: a stop, not a failure to remember
     if let f = failure, Work.stopped, !isInterruption(f) { log("work stopped: \(f)"); failure = "stopped" }

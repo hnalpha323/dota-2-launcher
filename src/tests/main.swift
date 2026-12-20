@@ -1210,5 +1210,48 @@ section("small screen: lines and a visible scroll bar only when the sections scr
           !sectionsOverflow(content: 600, shown: sectionsShownHeight(content: 600, screen: nil, fixed: 400)), "room enough, or no screen known: as before")
 }
 
+section("post-game cache commit, rotating backup and recovery") {
+    let root = tmp.appendingPathComponent("merge")
+    let store = MergeStore(cache: root, live: root.appendingPathComponent("live"))
+    let saved = root.appendingPathComponent("saved"), result = root.appendingPathComponent("result")
+    let a = Data(repeating: 1, count: 60), b = Data(repeating: 2, count: 80), c = Data(repeating: 3, count: 100)
+    func same(_ file: URL, _ expected: Data) -> Bool { (try? Data(contentsOf: file)) == expected }
+    func rejected(_ f: () throws -> Void) -> Bool { do { try f(); return false } catch { return true } }
+    func agrees(_ data: Data) -> Bool {
+        same(store.live, data) && same(store.installed, data) && same(store.hash, Data(sha16(data: data).utf8))
+    }
+    func install(_ next: Data, allowed: () -> Bool = { true }) throws {
+        try next.write(to: result)
+        let r = MergeStore.Receipt(before: try store.digest(store.installed), after: try store.digest(result),
+                                   saved: try store.digest(saved), stamp: "v1")
+        try store.install(candidate: result, saved: saved, receipt: r, allowed: allowed)
+    }
+    do {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try a.write(to: store.live); try a.write(to: store.installed)
+        try Data(sha16(data: a).utf8).write(to: store.hash)
+        try c.write(to: saved)
+        check(rejected { try install(b, allowed: { false }) } && agrees(a), "running game blocks install")
+        try install(b)
+        let old = store.backup.appendingPathComponent("installed.blob")
+        check(agrees(b) && same(old, a) && !store.pending, "all three files installed with rollback")
+        check(same(store.backup.appendingPathComponent("dota-saved.blob"), c), "saved input preserved")
+        try install(c)
+        check(agrees(c) && same(old, b), "the previous good cache rotates")
+        check(rejected { try store.restore(stamp: "different", allowed: { true }) } && agrees(c), "refuse stale rollback")
+        try store.restore(stamp: "v1", allowed: { true })
+        check(agrees(b) && !store.pending, "manual rollback is consistent")
+        var calls = 0
+        check(rejected { try install(c) { calls += 1; return calls < 3 } } && store.pending, "interrupt before live rename")
+        try store.restore(stamp: "v1", allowed: { true })
+        check(agrees(b) && !store.pending, "recover after interruption")
+        try install(c)
+        try a.write(to: old)
+        check(rejected { try store.restore(stamp: "v1", allowed: { true }) } && agrees(c), "reject damaged backup")
+        try a.write(to: store.live)
+        check(rejected { try install(b) } && same(store.live, a) && same(store.installed, c), "respect a new game write")
+    } catch { check(false, "post-game cache fixture: \(error)") }
+}
+
 print(failures == 0 ? "all \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

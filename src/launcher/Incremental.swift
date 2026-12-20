@@ -397,7 +397,7 @@ struct LaunchFlags: Equatable {
     static let previewNames = ["--preview-open", "--preview-work", "--preview-idle", "--preview-firststart", "--preview-option",
                                "--preview-notify", "--preview-help", "--preview-warn", "--preview-screen-height"]
     /// The commands: what follows one is its arguments (and may still hold flags).
-    static let commands = ["--info", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint",
+    static let commands = ["--info", "--rebuild", "--prepare", "--derive", "--repair", "--merge-after-game", "--undo-merge", "--clean", "--update", "--fingerprint",
                            "--plan", "--diff", "--delta-run", "--tier-run", "--system", "--system-json", "--help"]
 
     var folders: [String: String] = [:]

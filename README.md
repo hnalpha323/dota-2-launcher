@@ -92,9 +92,17 @@ Open Spotlight with <kbd>⌘</kbd> + <kbd>Space</kbd>, type **Dota 2 Launcher In
 | --- | --- |
 | **Build the shader caches automatically** | Reuses valid caches and starts any work due after updates. |
 | **Start Dota 2 automatically** | Opens Dota after the check or a successful build. Enable the first setting too so required builds run before play. |
-| **Close the app after Dota starts** | Quits the launcher and defers the next cache check until you reopen it. |
+| **Close the app after Dota starts** | Leave this off for automatic Vulkan merges after play. Closing the launcher skips the merge for that session. |
 
 Hold <kbd>Option</kbd> while opening the launcher to skip automatic start once.
+
+### Keep shaders after a match (1.3.0)
+
+Leave the launcher open while you play. When Dota exits, the launcher saves a copy of the Vulkan file if it changed, puts the known working cache back, then merges compatible entries in a separate process. The first merge can take several minutes. Subsequent checks can be much faster. Dota stays closed when the check finishes.
+
+Only entries Dota wrote to disk can be recovered. A changed file can also contain duplicates or damage. The launcher checks the GPU, game, shader quality and cache format, reloads the result and keeps the working copy if verification fails. The game's index and Apple’s Metal cache are left alone. A normal startup check still repairs changed files using the last verified copy. A rebuild can replace learned entries.
+
+**Undo the last merge** with Dota closed using **Dota 2 Launcher Intel → Undo Last Vulkan Merge…**. Each successful merge that adds data keeps one previous working cache and the game save under `~/Library/Application Support/Dota2LauncherIntel/caches/merge-backup/`. The original pre-launcher backup is separate. Check `launcher.log` for lines beginning with the date and `merge:`.
 
 <details>
 <summary><strong>Do I need the full set? What happens after an update?</strong></summary>

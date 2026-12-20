@@ -75,7 +75,17 @@ The check, in order (`readState` in `src/launcher/Core.swift`; the stamp and the
    it takes.
 3. **Shader cache missing or nearly empty**: rebuild.
 4. **Shader cache changed since the rebuild** (its hash differs). A damaged copy can make the game quit at start, so
-   the app puts back the copy it kept at install, if that copy is intact (`--repair` does the same by hand).
+   the app puts back the verified copy (`--repair` does the same by hand). On Intel 1.3.0 a watched game exit also
+   captures the changed file before restoring. If the build fingerprint is unchanged, the launcher tries to merge
+   the capture into the working cache using the bundled helper and the game's MoltenVK. An ordinary startup, a
+   repair and a Steam launch option without a watcher skip learning. No code runs inside the game.
+   The helper checks that both files deserialize completely, then a second process reloads the result and adds
+   the original base again. Only growth followed by a stable size is accepted. This tests cache integrity and
+   compatibility, without predicting frame times. In-memory worker caches that never reach disk remain inaccessible.
+   The installed list and tier record still describe the build from the game files. The installed Vulkan copy
+   and its hash track successful merges. One rotating backup in `caches/merge-backup` holds both inputs and
+   a receipt. A pending marker triggers rollback after interruption. With Dota closed, `--undo-merge` restores
+   the previous cache for the same build. For isolated tests `--merge-after-game` follows the exit path.
 5. **Shader cache does not match this GPU or macOS** (`cachetool check`): rebuild.
 6. **Apple's Metal cache for Dota is missing, or macOS emptied it** (its `libraries.data` total is under 90% of what
    the last install left; the game only ever adds to it): rebuild.

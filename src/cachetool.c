@@ -7,6 +7,7 @@
 //   cachetool merge <out.blob> <in.blob>...    maintainers only (the app does not use it): load every
 //                                              input into a VkPipelineCache, merge them
 //                                              (vkMergePipelineCaches) and write the result
+//   cachetool checked-merge <out> <base> <saved>   post-game merge with exact input size checks
 //   cachetool prime <blob>                     load the blob and write nothing: every MSL entry is
 //                                              compiled into Apple's library cache. Run from a path
 //                                              as long as the game's (the app's rebuild does that),
@@ -79,8 +80,9 @@ int main(int argc, char** argv) {
     int probe = argc == 2 && !strcmp(argv[1], "device");
     int check = argc == 3 && !strcmp(argv[1], "check");
     int prime = argc == 3 && !strcmp(argv[1], "prime");
-    if (!probe && !check && !prime && (argc < 4 || strcmp(argv[1], "merge"))) {
-        fprintf(stderr, "usage: cachetool device | info <blob> | check <blob> | prime <blob> | merge <out.blob> <in.blob>...\n");
+    int checked = argc == 5 && !strcmp(argv[1], "checked-merge");
+    if (!probe && !check && !prime && !checked && (argc < 4 || strcmp(argv[1], "merge"))) {
+        fprintf(stderr, "usage: cachetool device | info <blob> | check <blob> | prime <blob> | merge <out.blob> <in.blob>... | checked-merge <out> <base> <saved>\n");
         return 2;
     }
 
@@ -130,6 +132,7 @@ int main(int argc, char** argv) {
     if (r) die("vkCreateDevice", r);
 
     int first = prime ? 2 : 3, inputs = argc - first;
+    size_t baseBytes = 0, totalBytes = 0;
     VkPipelineCache* caches = calloc((size_t)inputs, sizeof *caches);
     if (!caches) die("out of memory", 0);
     for (int i = 0; i < inputs; i++) {
@@ -138,12 +141,20 @@ int main(int argc, char** argv) {
         printHeader(argv[first + i], data, size);
         if (!matchingBlob(data, size, props.vendorID, props.deviceID, props.pipelineCacheUUID))
             die("cache header does not match the selected Radeon and MoltenVK", 0);
+        // MoltenVK 1.2.5's archive ends in a zero entry tag. A valid header alone
+        // doesn't prevent a torn write from producing a partially loaded cache.
+        if (checked && (size < 36 || memcmp(data + size - 4, "\0\0\0\0", 4)))
+            die("incomplete MoltenVK archive", 0);
+        if (i == 0) baseBytes = size;
+        totalBytes += size;
         VkPipelineCacheCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size, .pInitialData = data };
         double start = now();
         r = vkCreatePipelineCache(device, &pci, NULL, &caches[i]);
         if (r) die("vkCreatePipelineCache", r);
         size_t loaded = 0;
-        vkGetPipelineCacheData(device, caches[i], &loaded, NULL);
+        r = vkGetPipelineCacheData(device, caches[i], &loaded, NULL);
+        if (r) die("vkGetPipelineCacheData input", r);
+        if (checked && loaded != size) die("cache did not fully reload", 0);
         printf("  loaded in %.2f s, re-serializes to %zu bytes\n", now() - start, loaded);
         free(data);
     }
@@ -155,10 +166,13 @@ int main(int argc, char** argv) {
     size_t size = 0;
     r = vkGetPipelineCacheData(device, caches[0], &size, NULL);
     if (r) die("vkGetPipelineCacheData size", r);
+    if (checked && (size < baseBytes || size > totalBytes)) die("unexpected merge size", 0);
+    size_t expected = size;
     void* out = malloc(size);
     if (!out) die("out of memory", 0);
     r = vkGetPipelineCacheData(device, caches[0], &size, out);
     if (r) die("vkGetPipelineCacheData", r);
+    if (checked && size != expected) die("short merge output", 0);
     FILE* f = fopen(argv[2], "wb");
     if (!f || fwrite(out, 1, size, f) != size || fclose(f)) dieFile(argv[2], strerror(errno));
     printHeader(argv[2], out, size);

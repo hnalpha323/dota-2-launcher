@@ -3,7 +3,7 @@
 import CryptoKit
 import Foundation
 
-let appVersion = "1.2.0"
+let appVersion = "1.3.0"
 let appName = "Dota 2 Launcher Intel"
 let projectPage = "https://github.com/hnalpha323/dota-2-launcher"
 
@@ -316,7 +316,10 @@ func readState(forceRebuild: Bool = false) -> CacheState {
     let stored = storedStamp()
     let now = currentStamp(macos: macOSBuild(), list: stored?.set("list"))
     let recordedMetal = Int(installedSetHeader()["metal_bytes"] ?? "") ?? 0
-    if forceRebuild {
+    if mergeStore.pending {
+        state.restoreBlob = true
+        state.rebuildReason = "interrupted Vulkan cache merge"
+    } else if forceRebuild {
         state.rebuildReason = "rebuild requested"
     } else if stored == nil {
         state.rebuildReason = "no shader caches built by this app yet"
@@ -444,8 +447,9 @@ enum RebuildProgress {
 /// Puts back the caches kept for the shader quality video.txt names (putBackLevel, Update.swift), or the kept blob
 /// when only that changed, or rebuilds both caches from the game files (Invoker.swift) and installs them. The replay runs from a helper with Dota's bundle identifier, which also fills
 /// Apple's Metal cache for Dota. Returns nil on success, otherwise what went wrong; `lastDueWork` says what ran.
-func rebuildCaches(state: CacheState, progress: @escaping (RebuildProgress) -> Void) -> String? {
+func rebuildCaches(state: CacheState, afterGame: Bool = false, progress: @escaping (RebuildProgress) -> Void) -> String? {
     guard state.gameFound else { return "Dota 2 was not found" }
+    if mergeStore.pending { return undoCacheMerge() }
     if case .putBack(let level) = state.levelPlan, !isRunning("dota2") {
         lastDueWork = .putBack
         reportStep(progress, RebuildPlan(kind: .putBack, quality: level), .export, nil) // the window's bar (reporting only)
@@ -459,10 +463,12 @@ func rebuildCaches(state: CacheState, progress: @escaping (RebuildProgress) -> V
         }
         return nil
     }
-    let blob = state.restoreBlob && !isRunning("dota2")
+    guard !isRunning("dota2") else { return "Quit Dota 2 first." }
+    let blob = state.restoreBlob
     lastDueWork = blob ? .blob : .rebuild
     if blob {
         reportStep(progress, RebuildPlan(kind: .blob, quality: shaderQuality()), .putBack, nil) // the window's bar (reporting only)
+        if afterGame { return mergeAfterGame(progress: progress) }
         progress(.preparing("Putting back the shader cache the last rebuild installed..."))
         if let failure = placeBlob(installedBlobCopy) { return failure }
         log("rebuild: the blob had changed since the rebuild; put back from the kept copy")
@@ -524,7 +530,7 @@ func placeBlob(_ source: URL) -> String? {
     let staging = liveCacheDir.appendingPathComponent("shaders.cache.blob.new")
     try? fm.removeItem(at: staging)
     do { try fm.copyItem(at: source, to: staging) } catch { return "could not install the shader cache: \(error.localizedDescription)" }
-    guard fileSize(staging) == fileSize(source), rename(staging.path, liveBlob.path) == 0 else {
+    guard fileSize(staging) == fileSize(source), !isRunning("dota2"), rename(staging.path, liveBlob.path) == 0 else {
         try? fm.removeItem(at: staging)
         return "could not install the shader cache (copy or rename failed)"
     }

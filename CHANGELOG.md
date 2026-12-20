@@ -2,6 +2,12 @@
 
 > Upstream reference at `facfe92`. See the [Intel README](README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
 
+## Intel 1.3.0
+
+- Merge compatible Vulkan shader libraries saved by Dota after an observed game exit. Keep the working cache available while the helper checks the result.
+- Keep a verified backup of the previous cache and Dota's input. The app menu offers **Undo Last Vulkan Merge…** and the next check recovers an interrupted install.
+- Leave **Close the app after Dota starts** off to enable the post-game check. The game stays closed after a merge.
+
 ## 1.2.0 - 2026-12-03
 
 - The build has a second download address for HarfBuzz and Fontconfig (Linux From Scratch's archive, checked by the
