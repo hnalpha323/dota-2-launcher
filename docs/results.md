@@ -1,5 +1,7 @@
 # Results in detail
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 This file holds the detailed and historical measurements behind the [README](../README.md)'s results: the current
 rebuild in the game, the capture-based rebuild the app used before 2026-11-25, the predicted-shaders work, and other
 findings. Each section states its date, game build and video settings first; results at 1512x982, 1920x1080 and

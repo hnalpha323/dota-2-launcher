@@ -19,7 +19,7 @@ $(VRF_ARCHIVE):
 
 vrf: vendor/vrf/Source2Viewer-CLI
 	echo "$(VRF_LICENSE_SHA256)  vendor/vrf/LICENSE" | shasum -a 256 -c -
-	cd vendor/vrf && shasum -a 256 -c SHA256SUMS
+	cd vendor/vrf && shasum -a 256 -c ../../src/vrf-osx-x64.sha256
 
 vendor/vrf/Source2Viewer-CLI: $(VRF_ARCHIVE) Makefile
 	echo "$(VRF_SHA256)  $<" | shasum -a 256 -c -
@@ -34,7 +34,7 @@ vendor/vrf/Source2Viewer-CLI: $(VRF_ARCHIVE) Makefile
 		-p:EnableSourceControlManagerQueries=false
 	cd vendor/vrf && rm -f ./*.dylib && cp source/LICENSE publish/THIRD_PARTY_NOTICES.txt publish/*.dylib publish/Source2Viewer-CLI . && \
 		for f in Source2Viewer-CLI *.dylib; do lipo "$$f" -verify_arch x86_64 || exit 1; done
-	cd vendor/vrf && shasum -a 256 Source2Viewer-CLI *.dylib > SHA256SUMS && cat SHA256SUMS
+	cd vendor/vrf && shasum -a 256 Source2Viewer-CLI *.dylib
 
 # Fossilize is a git submodule pinned to the commit this was developed against. It is built for
 # x86_64 on purpose: Dota 2 for macOS is an x86_64 program and these pieces have to

@@ -1,5 +1,7 @@
 # experiments/
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 The measurement harness and the tools from the investigation. None of this is needed to use the
 app. It is kept because the results in `../docs/FINDINGS.md` were produced with it and a
 maintainer may need to repeat one. Everything here that starts the game goes through `bench.sh`

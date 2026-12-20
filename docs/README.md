@@ -1,5 +1,7 @@
 # Documentation
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 What each file in `docs/` is and who it is for, in a sensible reading order. Installing and using the app is in
 the main [README](../README.md).
 

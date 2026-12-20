@@ -1,5 +1,7 @@
 # How the shader cache works
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 The launcher's one job is to keep Dota 2's two shader caches complete, so the game does not stop to
 translate or compile shaders in the middle of a fight. This page explains what those caches are, why the
 stock game leaves them incomplete, and how the app rebuilds them from the installed game files with the

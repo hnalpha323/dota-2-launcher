@@ -1,5 +1,7 @@
 # Incremental rebuild (design; levels 1-2 built, level 3 built and off)
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 Status (2026-11-25): levels 1 and 2, the failure memory, the lock, the invalidation gaps and the staleness signal are
 in the app (`src/launcher/Incremental.swift`, `Update.swift`); level 3 (the delta replay) is in the app behind
 the constant `deltaEnabled` (`Update.swift`), **off**; test V1 passed ("V1 result" below), and it stays off until a real Dota

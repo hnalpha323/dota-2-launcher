@@ -1,5 +1,7 @@
 # Maintaining Dota 2 Launcher
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 What a maintainer needs to keep this working as Dota 2, macOS and MoltenVK change. Usage is in
 `../README.md`; evidence is in `FINDINGS.md`. Open work is at the end of this file ("Open items"; what not to
 re-propose is under "Settled, parked and rejected"). Ideas that need our own code in the game are kept privately and are

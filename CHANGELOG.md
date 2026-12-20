@@ -1,5 +1,7 @@
 # Changelog
 
+> Upstream reference at `facfe92`. See the [Intel README](README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 ## 1.2.0 - 2026-12-03
 
 - The build has a second download address for HarfBuzz and Fontconfig (Linux From Scratch's archive, checked by the

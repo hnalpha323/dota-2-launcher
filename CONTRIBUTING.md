@@ -1,5 +1,7 @@
 # Contributing
 
+> Upstream reference at `facfe92`. See the [Intel README](README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 Thanks for looking. This is a small project with one maintainer; the notes below keep changes easy to review.
 
 ## Before you start

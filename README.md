@@ -12,6 +12,7 @@ It ships no game assets, hooks, replacement driver or text libraries. Play uses 
 ## Install and use
 
 1. Get the Dota2LauncherIntel artifact from a successful [build](https://github.com/hnalpha323/dota-2-launcher/actions/workflows/build.yml). Unpack both ZIPs and move Dota 2 Launcher Intel.app into Applications.
+   Unpack in Downloads or another local folder. A synced folder can add Finder metadata that fails strict signature verification.
 2. The build is signed ad hoc and has no Apple notarization. Verify the source and ZIP first. Control-click the app and choose Open. On Sequoia, if blocked, close the warning and go to System Settings → Privacy & Security → Open Anyway and confirm.
 3. Quit Dota. Back up both `game/dota/shadercache` and `$(getconf DARWIN_USER_CACHE_DIR)com.valvesoftware.dota2/com.apple.metal`. Keep the display attached and connect power.
 4. Open the app separately. Leave Steam launch options unchanged. Click **Rebuild shaders** and wait for the first tier. Keep automatic start off while testing. The optional full set is slower. Times based on the upstream M4 Pro are reference values only.
@@ -21,11 +22,13 @@ It ships no game assets, hooks, replacement driver or text libraries. Play uses 
 
 Quit Dota, choose Advanced settings → Remove the shader caches → Restore the game's file if available. This removes the app’s cache state and Dota’s Metal cache. Restore the external copies for an exact rollback of both directories. Quit the app and move it and `~/Library/Application Support/Dota2LauncherIntel` to the Trash.
 
+[Port notes and rationale](docs/intel.md)
+
 ## Build and test
 
 From a git clone, use the macOS command-line tools, CMake, Ninja and .NET SDK 11.0.101. Run `make -C src test` and `make dist ICON_STYLE=flat`. The CI runner uses Rosetta for x86_64 smoke tests only. Intel Macs run natively.
 
-VRF 21.1 is published from a SHA-256-pinned source archive with ReadyToRun and a self-contained osx-x64 runtime. The app uses its native libraries plus the VcsExport startup hook. Fossilize uses the existing x86_64 build, with a second GPU check in the replay process. Every installed blob is checked against the game library and the Radeon IDs and UUID.
+VRF 21.1 is published from a SHA-256-pinned source archive with ReadyToRun and a self-contained osx-x64 runtime. Both the CLI and its native libraries are checked against [the pre-signing SHA-256 manifest](src/vrf-osx-x64.sha256). The app uses them with the VcsExport startup hook. Fossilize uses the existing x86_64 build, with a second GPU check in the replay process. Every installed blob is checked against the game library and the Radeon IDs and UUID.
 
 The [engine table](src/invoker-engine.txt) describes Vulkan state, layouts and bindings. It contains no GPU cache or machine identity. Its coverage on newer game versions and AMD is unproven. The same-length replay and priming helpers retain Dota's Metal cache identity as described in [shader-cache.md](docs/shader-cache.md). Historical results in docs/ are upstream measurements. The Intel edition excludes the optional builds and changes the benchmark launch arguments.
 

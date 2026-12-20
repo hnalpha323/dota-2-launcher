@@ -1,5 +1,7 @@
 # Findings log
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 The experiment log behind the numbers in `../README.md`. One entry per experiment, newest on
 top; negative results stay. Entries are historical: file paths in them are the ones in use on
 the day. Since then the layout changed: the production scripts (`scripts/dota-launch.sh`,

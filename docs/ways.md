@@ -1,5 +1,7 @@
 # Ways of building the shader cache
 
+> Upstream reference at `facfe92`. See the [Intel README](../README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
+
 This project tried several ways of getting the game's two shader caches (MoltenVK's pipeline
 cache and Apple's Metal cache) filled before the game needs them. Each way has a Dota 2 hero name
 so the docs and `FINDINGS.md` can refer to it in one word. The names are labels only: they do not
