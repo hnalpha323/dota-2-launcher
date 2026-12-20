@@ -33,7 +33,7 @@ vendor/vrf/Source2Viewer-CLI: $(VRF_ARCHIVE) Makefile
 		-p:PublishTrimmed=false -p:PublishAot=false -p:StartupHookSupport=true \
 		-p:EnableSourceControlManagerQueries=false
 	cd vendor/vrf && rm -f ./*.dylib && cp source/LICENSE publish/THIRD_PARTY_NOTICES.txt publish/*.dylib publish/Source2Viewer-CLI . && \
-		for f in Source2Viewer-CLI *.dylib; do lipo -verify_arch x86_64 "$$f" || exit 1; done
+		for f in Source2Viewer-CLI *.dylib; do lipo "$$f" -verify_arch x86_64 || exit 1; done
 	cd vendor/vrf && shasum -a 256 Source2Viewer-CLI *.dylib > SHA256SUMS && cat SHA256SUMS
 
 # Fossilize is a git submodule pinned to the commit this was developed against. It is built for

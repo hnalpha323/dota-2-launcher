@@ -45,7 +45,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$h/RebuildShaders.app/Contents/Info.plist")" = com.valvesoftware.dota2
           for path in "$app" "$h"/{fozsynth,cachetool} "$h/RebuildShaders.app/Contents/MacOS/rebuildshaders" "$h/vrf/Source2Viewer-CLI" "$h"/vrf/*.dylib; do
             lipo -archs "$path"
-            lipo -verify_arch x86_64 "$path"
+            lipo "$path" -verify_arch x86_64
           done
           for p in game-launch kosmickrisp textlibs textlibs-gate; do test ! -e "$h/$p"; done
           for p in invoker-engine.txt invoker-engine-known.txt invoker-tier.txt licenses/THIRD_PARTY_NOTICES.md VcsExport.dll; do test -s "$r/$p"; done

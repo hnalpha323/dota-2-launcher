@@ -11,7 +11,7 @@ It ships no game assets, hooks, replacement driver or text libraries. Play uses 
 
 ## Install and use
 
-1. Get the Dota2LauncherIntel artifact from a successful [build](../../actions/workflows/build.yml). Unpack both ZIPs and move Dota 2 Launcher Intel.app into Applications.
+1. Get the Dota2LauncherIntel artifact from a successful [build](https://github.com/hnalpha323/dota-2-launcher/actions/workflows/build.yml). Unpack both ZIPs and move Dota 2 Launcher Intel.app into Applications.
 2. The build is signed ad hoc and has no Apple notarization. Verify the source and ZIP first. Control-click the app and choose Open. On Sequoia, if blocked, close the warning and go to System Settings → Privacy & Security → Open Anyway and confirm.
 3. Quit Dota. Back up both `game/dota/shadercache` and `$(getconf DARWIN_USER_CACHE_DIR)com.valvesoftware.dota2/com.apple.metal`. Keep the display attached and connect power.
 4. Open the app separately. Leave Steam launch options unchanged. Click **Rebuild shaders** and wait for the first tier. Keep automatic start off while testing. The optional full set is slower. Times based on the upstream M4 Pro are reference values only.

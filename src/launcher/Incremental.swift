@@ -925,7 +925,7 @@ enum RebuildMode: Equatable { case firstTier, oneStep }
 func rebuildWayText(mode: RebuildMode) -> String {
     let way = "the pipelines derived from the game files (Invoker), "
     let kind = RebuildPlanKind(mode)
-    let lengths = "\(aboutDuration(RebuildPlan(kind: kind, quality: 0).total)), \(aboutDuration(RebuildPlan(kind: kind, quality: 1).total)) at shader quality 1"
+    let lengths = "\(aboutDuration(RebuildPlan(kind: kind, quality: 0).total)), \(aboutDuration(RebuildPlan(kind: kind, quality: 1).total)) at shader quality 1 on the upstream M4 Pro"
     switch mode {
     case .firstTier:
         return way + "the first tier (\(lengths); the full set when asked for)"

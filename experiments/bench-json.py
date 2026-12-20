@@ -76,7 +76,7 @@ VIDEO_KNOBS = {"setting.r_low_latency"}  # video.txt keys that are experiment va
 COLD_WORDS = {"cold", "firststart", "first"}
 WARM_WORDS = {"warm"}
 FIXED_ARGS = ["-nosteam", "-insecure", "-vulkan", "-novid", "-console", "-condebug", "+sv_lan 1",
-              "+sv_cheats 1", "+@panorama_min_comp_layer_dimension 0", "-prewarm_panorama",
+              "+sv_cheats 1", "-high", "+map_enable_background_maps 0",
               "+dota_spectator_mode 2"]
 
 
