@@ -10,8 +10,8 @@
   Original <a href="https://github.com/vprodan/dota-2-launcher">Dota 2 Launcher</a> by <a href="https://github.com/vprodan">Vadym Prodan (vprodan)</a> and contributors
 </p>
 <p align="center">
-  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip"><img src="docs/images/download-intel.svg" width="326" height="50" alt="Download Dota 2 Launcher 1.2.0 for Intel Mac (ZIP)"></a><br>
-  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.2.0">Version 1.2.0</a> · 71.4 MiB · <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip.sha256">SHA-256</a>
+  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip"><img src="docs/images/download-intel.svg" width="326" height="50" alt="Download Dota 2 Launcher 1.3.0 for Intel Mac (ZIP)"></a><br>
+  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.3.0">Version 1.3.0</a> · 71.4 MiB · <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip.sha256">SHA-256</a>
 </p>
 <p align="center">
   <a href="#install">Install</a> ·
@@ -34,21 +34,21 @@ With Dota closed, the launcher builds the MoltenVK and Metal caches from your ga
 
 ## Install
 
-1. [Download Dota2LauncherIntel-1.2.0.zip](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip). No GitHub account is required.
-2. Unzip once in Downloads. Drag **Dota 2 Launcher Intel.app** into Applications.
+1. [Download Dota2LauncherIntel-1.3.0.zip](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip). No GitHub account is required.
+2. Quit the launcher and Dota. Unzip the download and drag **Dota 2 Launcher Intel.app** into Applications. If upgrading, replace the old app and keep your existing cache.
 3. Control-click the app and choose **Open**. The app is signed ad hoc and has no Apple notarization. If blocked, dismiss the warning and use **System Settings → Privacy & Security → Open Anyway** only if you trust the build. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
 <details>
 <summary><strong>Verify the download</strong></summary>
 
-Download the [checksum file](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.2.0/Dota2LauncherIntel-1.2.0.zip.sha256) to the same folder as the ZIP. In Terminal, run the following commands if both files are in Downloads.
+Download the [checksum file](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip.sha256) to the same folder as the ZIP. In Terminal, run the following commands if both files are in Downloads.
 
 ```sh
 cd ~/Downloads
-shasum -a 256 -c Dota2LauncherIntel-1.2.0.zip.sha256
+shasum -a 256 -c Dota2LauncherIntel-1.3.0.zip.sha256
 ```
 
-Look for `Dota2LauncherIntel-1.2.0.zip: OK`. If the checksum fails, discard the ZIP and download it again from the [release page](https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.2.0).
+Look for `Dota2LauncherIntel-1.3.0.zip: OK`. If the checksum fails, discard the ZIP and download it again from the [release page](https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.3.0).
 
 </details>
 
@@ -96,13 +96,13 @@ Open Spotlight with <kbd>⌘</kbd> + <kbd>Space</kbd>, type **Dota 2 Launcher In
 
 Hold <kbd>Option</kbd> while opening the launcher to skip automatic start once.
 
-### Keep shaders after a match (1.3.0)
+### Keep shaders after a match
 
-Leave the launcher open while you play. When Dota exits, the launcher saves a copy of the Vulkan file if it changed, puts the known working cache back, then merges compatible entries in a separate process. The first merge can take several minutes. Subsequent checks can be much faster. Dota stays closed when the check finishes.
+**Leave the launcher open while you play.** When Dota exits, the launcher saves a copy of the Vulkan file if it changed, puts the known working cache back, then merges compatible entries in a separate process. The first merge can take several minutes. Subsequent checks can be much faster. Dota stays closed when the check finishes.
 
 Only entries Dota wrote to disk can be recovered. A changed file can also contain duplicates or damage. The launcher checks the GPU, game, shader quality and cache format, reloads the result and keeps the working copy if verification fails. The game's index and Apple’s Metal cache are left alone. A normal startup check still repairs changed files using the last verified copy. A rebuild can replace learned entries.
 
-**Undo the last merge** with Dota closed using **Dota 2 Launcher Intel → Undo Last Vulkan Merge…**. Each successful merge that adds data keeps one previous working cache and the game save under `~/Library/Application Support/Dota2LauncherIntel/caches/merge-backup/`. The original pre-launcher backup is separate. Check `launcher.log` for lines beginning with the date and `merge:`.
+To roll back with Dota closed, choose **Dota 2 Launcher Intel → Undo Last Vulkan Merge…** from the menu bar. Each successful merge that adds data keeps one previous working cache and the game save under `~/Library/Application Support/Dota2LauncherIntel/caches/merge-backup/`. The original pre-launcher backup is separate. Check `launcher.log` for lines beginning with the date and `merge:`.
 
 <details>
 <summary><strong>Do I need the full set? What happens after an update?</strong></summary>
