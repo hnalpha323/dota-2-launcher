@@ -451,8 +451,8 @@ let autoStartTip = "Starts Dota 2 at once when the check finds nothing to do or 
 /// "Close the app after Dota starts" (main.swift: the checkbox under "Start Dota 2 automatically"; off by default,
 /// 2026-12-02).
 let quitAfterStartKey = "quitAfterStart"
-let quitAfterStartTip = "Quits the app once Dota 2 is running after the app started it (after the game's first start " +
-    "is watched, when one is). Leave this off to merge Vulkan shaders when you quit Dota. A normal startup check only repairs the cache."
+let quitAfterStartTip = "Leave this off to merge Vulkan shaders when you quit Dota. If enabled, the launcher closes " +
+    "after starting Dota and skips that merge. The next cache check runs the next time the app opens."
 
 /// Whether the app quits now: the setting is on, the game the app asked to start is seen running (not at the request to
 /// Steam, and not when the game was started elsewhere), the first start's watch is over, and no work or stop runs. Never

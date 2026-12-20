@@ -1159,6 +1159,7 @@ section("Close the app after Dota starts") {
     check(!quitAfterStartNow(setting: true, preview: true, startedByApp: true, gameRunning: true, watchingFirstStart: false, busy: false, stopping: false), "preview")
     check(!quitAfterStartNow(setting: true, preview: false, startedByApp: true, gameRunning: true, watchingFirstStart: false, busy: true, stopping: false), "work runs")
     check(quitAfterStartTip.contains("next time the app opens"), "the tooltip says the check after the game waits")
+    check(quitAfterStartTip.contains("skips that merge"), "the tooltip distinguishes repair on launch from a post-game merge")
 }
 
 section("the window's pre-flight warnings (preflightWarnings)") {
