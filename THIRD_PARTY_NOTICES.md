@@ -1,6 +1,6 @@
 # Third-party notices
 
-Dota 2 Launcher.app contains programs built from these projects. Their licence texts are in the
+Dota 2 Launcher Intel.app contains programs built from these projects. Their licence texts are in the
 app under `Contents/Resources/licenses/`.
 
 | Component | Where it is used | Licence | Source |
@@ -9,9 +9,11 @@ app under `Contents/Resources/licenses/`.
 | miniz | Compression inside Fossilize | MIT | https://github.com/richgel999/miniz |
 | RapidJSON | JSON handling inside Fossilize | MIT (with the notices in its licence file) | https://github.com/Tencent/rapidjson |
 | volk | Vulkan function loading inside Fossilize's replay tool | MIT | https://github.com/zeux/volk |
-| ValveResourceFormat CLI 21.1 (Source2Viewer-CLI) | Reads the game files for the rebuild (`Contents/Helpers/vrf/`, unmodified release build); its own third-party notices are in the licences folder | MIT | https://github.com/ValveResourceFormat/ValveResourceFormat |
+| ValveResourceFormat CLI 21.1 (Source2Viewer-CLI) | Reads the game files for the rebuild (`Contents/Helpers/vrf/`, osx-x64 build from the 21.1 source tag); its own third-party notices are in the licences folder | MIT | https://github.com/ValveResourceFormat/ValveResourceFormat |
 | Vulkan headers (Khronos) | Compile-time only (the copy inside Fossilize, `khronos/`) | Apache-2.0 OR MIT, used under MIT (`Vulkan-Headers-LICENSE.txt`, made by `make dist` from the headers' copyright line, as they carry no licence file) | https://github.com/KhronosGroup/Vulkan-Headers |
 | SPIRV-Headers (Khronos) | Compile-time only (headers inside Fossilize's replay tool) | MIT | https://github.com/KhronosGroup/SPIRV-Headers |
+
+## Historical upstream options excluded from the Intel package
 
 Only in an app built with `make kosmickrisp` (the experimental KosmicKrisp option, `Contents/Helpers/kosmickrisp/`;
 their licence texts are added to `Contents/Resources/licenses/` by `make dist` when the app carries them):

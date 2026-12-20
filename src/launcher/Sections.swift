@@ -445,18 +445,6 @@ func showHelp(_ help: HelpText, on window: NSWindow?, done: (() -> Void)? = nil)
     else { answered(alert.runModal()) }
 }
 
-/// Steam's launch option's steps (Help.swift, launchOptionGuide), shared by the KosmicKrisp, text libraries and launch
-/// settings rows: "Done, it's set" records the user's word (launchOptionConfirmedKey; not in the preview) and the rows
-/// draw again.
-func showLaunchOptionGuide(on window: NSWindow?) {
-    showHelp(launchOptionGuide(executable: appExecutablePath, state: SteamLaunchOption.state()), on: window) {
-        guard !previewMode else { return }
-        UserDefaults.standard.set(true, forKey: launchOptionConfirmedKey)
-        log("launch option: the user says it is set")
-        NotificationCenter.default.post(name: .launcherRefreshed, object: nil)
-    }
-}
-
 /// A confirmation of a row's as a sheet on the window (the text and its condition in Help.swift, `ConfirmText`): the
 /// cancel button first (the default, Return), the destructive one second; `confirmed` runs only after the second. A
 /// closed, minimised or hidden window is shown first; an instruction sheet that is up is closed (this question comes

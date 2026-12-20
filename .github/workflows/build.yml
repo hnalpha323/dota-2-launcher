@@ -1,195 +1,68 @@
-# Builds "Dota 2 Launcher.app" and zips it.
-#   - a pull request, or a run started by hand (Actions > build > Run workflow): build, check, upload the zip as a
-#     workflow artifact. A push to main alone starts nothing (owner, 2026-12-02: a tag follows every push, and both
-#     would build the same commit).
-#   - a tag "v<version>": also publish a GitHub release for that tag with the zip (its own job, the only one that may
-#     write)
-# The zip carries both experimental options (KosmicKrisp, the text libraries): their sources are fetched at pinned
-# commits and checksums by src/kosmickrisp/build-driver.sh and src/textlibs/build.sh.
-# No Dota 2 install is needed: the helpers link against a text stub of the game's MoltenVK. The build downloads
-# Fossilize (submodule) and the ValveResourceFormat CLI (checked against the SHA-256 pinned in the Makefile).
 name: build
-
 on:
-  push:
-    tags: ['v*']
-  pull_request:
   workflow_dispatch:
-
+  push:
+    branches: [main]
+    paths: ['Makefile', 'src/**', 'patches/**', '.github/workflows/build.yml', 'vendor/Fossilize']
 permissions:
   contents: read
-
 concurrency:
-  group: build-${{ github.ref }}
+  group: intel-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   package:
-    # Apple Silicon; the x86_64 helpers are cross-compiled. The app needs the macOS 26 SDK or newer, which only the
-    # macOS 26 image has. `macos-latest` is that image today (2026-12); the pinned label `macos-26` got no runner on
-    # the repository's first runs ("not acquired ... capacity constraints"), so the unpinned one is used. The Xcode
-    # step below fails clearly if a later image lacks what the build needs.
     runs-on: macos-latest
-    timeout-minutes: 120   # Mesa for the KosmicKrisp option is most of it when its cache is cold
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        # vendor/Fossilize and the nested submodules it needs are fetched by `make`
-
-      - name: Tag matches the app version and the changelog
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version=$(sed -n 's/^let appVersion = "\(.*\)"/\1/p' src/launcher/Core.swift)
-          test "${GITHUB_REF_NAME#v}" = "$version" || { echo "tag $GITHUB_REF_NAME, appVersion $version" >&2; exit 1; }
-          grep -q "^## $version - [0-9]" CHANGELOG.md || { echo "CHANGELOG.md has no dated '## $version - <date>' heading" >&2; exit 1; }
-
-      - name: Xcode
-        # SystemInfo.swift uses the macOS 26 SDK (MetalFX frame interpolation); pick the newest released Xcode installed
-        # (no beta or release candidate).
-        run: |
-          xcode=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|_rc' | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          xcodebuild -version
-
       - name: Tools
         run: |
-          for tool in cmake ninja meson; do command -v $tool >/dev/null || brew install $tool; done
-          # the KosmicKrisp driver's native build tools need these (src/kosmickrisp/build-driver.sh)
-          for formula in llvm spirv-llvm-translator spirv-tools; do brew list --versions $formula >/dev/null 2>&1 || brew install $formula; done
-          cmake --version | head -1
-
-      # The incremental rebuild's logic (src/launcher/Incremental.swift), the conditions of the window's instructions
-      # (Help.swift) and Invoker's quality and tier rules (src/tests/rules.cpp): no game, no network, seconds.
+          for tool in cmake ninja; do command -v "$tool" || brew install "$tool"; done
+          xcrun --show-sdk-version
+          if [[ $(uname -m) == arm64 ]] && ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.101'
+      - name: Build the x64 shader reader
+        run: make vrf vcsexport DOTNET="$DOTNET_ROOT"
       - name: Tests
         run: make -C src test
-
-      # The shader lister reads the game files for the rebuild; an app without it cannot build caches.
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '9.0.x'
-      # the ValveResourceFormat CLI's release zip (checked by SHA-256 in the Makefile), kept between runs
-      - uses: actions/cache@v4
-        with:
-          path: vendor/vrf
-          key: vrf-${{ hashFiles('Makefile') }}
-      - name: Shader lister
-        run: make vcsexport DOTNET="$DOTNET_ROOT"
-
-      # The experimental KosmicKrisp option: Mesa at a pinned commit with patches/kosmickrisp/, for x86_64. The sources and
-      # the build folders are kept between runs, keyed by what they are built from.
-      - uses: actions/cache@v4
-        with:
-          path: vendor/kosmickrisp
-          key: kosmickrisp-${{ runner.os }}-${{ hashFiles('src/kosmickrisp/build-driver.sh', 'patches/kosmickrisp/**') }}
-      - name: KosmicKrisp driver (experimental option)
-        run: src/kosmickrisp/build-driver.sh
-
-      # The experimental text libraries. Their identity gate needs a Dota 2 install, which this machine does not have:
-      # build.sh gives the build its list of checked game files only when the bytes it made are a set that passed the
-      # gate before (src/textlibs/verified.txt). The built folder is kept as an artifact so a new set (another compiler)
-      # can be put through the gate on a Mac with the game: src/textlibs/verify.sh <install> <that folder>.
-      # their source downloads (five release tarballs and a patch, checked by SHA-256 in build.sh) are kept between runs,
-      # so a download server that is down does not fail the build (a release build once failed on a 504)
-      - uses: actions/cache@v4
-        with:
-          path: vendor/textlibs/dl
-          key: textlibs-dl-${{ hashFiles('src/textlibs/build.sh') }}
-          # an older cache serves too when build.sh changed: build.sh checks every tarball by its pinned SHA-256 and
-          # downloads what is missing or different (a release build failed on a 503 when build.sh's change missed the cache)
-          restore-keys: textlibs-dl-
-      - name: Text libraries (experimental option)
+      - name: Build and sign
+        run: make dist DOTNET="$DOTNET_ROOT" ICON_STYLE=flat
+      - name: Check the unpacked Intel app and exercise the shipped startup hook
+        shell: bash
         run: |
-          src/textlibs/build.sh
-          if [ ! -f vendor/textlibs/out/known.txt ]; then
-            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "::error::the text libraries built here are not a verified set (src/textlibs/verified.txt); a release is never built without them"
-              exit 1
-            fi
-            echo "::warning::the text libraries built here are not a verified set: this build's app has no text libraries row"
-          fi
+          set -euo pipefail
+          unzip -q dist/*.zip -d check
+          bundle="$PWD/check/Dota 2 Launcher Intel.app"
+          codesign --verify --deep --strict "$bundle"
+          h="$bundle/Contents/Helpers"
+          r="$bundle/Contents/Resources"
+          app="$bundle/Contents/MacOS/Dota2Launcher"
+          test "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = io.github.hnalpha323.dota-2-launcher-intel
+          test "$(plutil -extract CFBundleIdentifier raw "$h/RebuildShaders.app/Contents/Info.plist")" = com.valvesoftware.dota2
+          for path in "$app" "$h"/{fozsynth,cachetool} "$h/RebuildShaders.app/Contents/MacOS/rebuildshaders" "$h/vrf/Source2Viewer-CLI" "$h"/vrf/*.dylib; do
+            lipo -archs "$path"
+            lipo -verify_arch x86_64 "$path"
+          done
+          for p in game-launch kosmickrisp textlibs textlibs-gate; do test ! -e "$h/$p"; done
+          for p in invoker-engine.txt invoker-engine-known.txt invoker-tier.txt licenses/THIRD_PARTY_NOTICES.md VcsExport.dll; do test -s "$r/$p"; done
+          "$app" --help
+          for option in --info --system --fingerprint; do "$app" --data "$RUNNER_TEMP/data" "$option"; done
+          mkdir -p "$RUNNER_TEMP/empty"
+          cli="$h/vrf/Source2Viewer-CLI"
+          "$cli" --version
+          rc=0
+          DOTNET_STARTUP_HOOKS="$r/VcsExport.dll" VCS_SOURCE="$RUNNER_TEMP/empty" VCS_OUTPUT="$RUNNER_TEMP/out" "$cli" --version > hook.log || rc=$?
+          test "$rc" = 1
+          grep -F 'VCS_EXPORT files_ok=0 files_failed=0' hook.log
+          test -s "$RUNNER_TEMP/out/bindings.tsv"
+          shasum -a 256 dist/*.zip "$cli" "$h"/vrf/*.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: textlibs-out
-          path: vendor/textlibs/out
-          if-no-files-found: error
+          name: Dota2LauncherIntel
+          path: dist/*.zip
           retention-days: 14
-
-      - name: Build and zip
-        # The default icon needs a recent Xcode (actool with layered icons). A tagged release fails when the first attempt
-        # fails; a branch build falls back to the flat icon and says so in the run's summary. `make dist` also stops if a
-        # file of the app (outside the unmodified ValveResourceFormat CLI) contains the checkout's path or the home folder.
-        run: |
-          if ! make dist DOTNET="$DOTNET_ROOT"; then
-            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "::error::make dist failed; a release is never built with the flat-icon fallback"
-              exit 1
-            fi
-            echo "::warning::make dist failed with the Liquid Glass icon; retrying with ICON_STYLE=flat"
-            make dist DOTNET="$DOTNET_ROOT" ICON_STYLE=flat
-          fi
-
-      - name: Check the package
-        run: |
-          unzip -q dist/Dota2Launcher-*.zip -d check
-          app="check/Dota 2 Launcher.app"
-          codesign --verify --deep --strict "$app"
-          lipo -archs "$app/Contents/MacOS/Dota2Launcher"
-          lipo -archs "$app/Contents/Helpers/cachetool"
-          test -x "$app/Contents/Helpers/vrf/Source2Viewer-CLI"
-          test -f "$app/Contents/Resources/VcsExport.dll"
-          ls "$app/Contents/Helpers" "$app/Contents/Resources" "$app/Contents/Resources/licenses"
-          "$app/Contents/MacOS/Dota2Launcher" --help
-          "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --info
-          "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --system
-          "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --fingerprint
-          test -f "$app/Contents/Resources/invoker-engine-known.txt"
-          test -f "$app/Contents/Resources/invoker-tier.txt"
-          test -f "$app/Contents/Resources/licenses/THIRD_PARTY_NOTICES.md"   # the About window's link opens it
-          # the experimental options
-          test -x "$app/Contents/Helpers/game-launch"
-          lipo -archs "$app/Contents/Helpers/kosmickrisp/libvulkan_kosmickrisp.dylib"
-          "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --kosmickrisp
-          if [ -f vendor/textlibs/out/known.txt ]; then
-            lipo -archs "$app/Contents/Helpers/textlibs/libpango-1.0.dylib"
-            "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --textlibs
-            ls dist/pango-*.tar.xz   # Pango's source goes with a zip that carries the rebuilt Pango (LGPL)
-          fi
-          HOME="$RUNNER_TEMP/vrf" DOTNET_BUNDLE_EXTRACT_BASE_DIR="$RUNNER_TEMP/vrf" "$app/Contents/Helpers/vrf/Source2Viewer-CLI" --version
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Dota2Launcher
-          path: |
-            dist/*.zip
-            dist/pango-*.tar.xz
           if-no-files-found: error
-          retention-days: 14
-
-  release:
-    needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: CHANGELOG.md
-          sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Dota2Launcher
-          path: dist
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          # the notes: this version's section of CHANGELOG.md (up to the next "## " heading), then the install note
-          awk -v v="## $version " 'index($0, v) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "no CHANGELOG.md section for $version" >&2; exit 1; }
-          printf '\n---\nThe app is not notarized: see the README, "Install", for the first start.\n' >> notes.md
-          printf 'The zip carries a rebuilt Pango (LGPL): `pango-1.36.8.tar.xz` is its unmodified source, and the changes are in `patches/textlibs/` of the source archive below.\n' >> notes.md
-          # published at once; GitHub shows each asset's SHA-256 itself
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/pango-*.tar.xz --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Dota 2 Launcher $version" --notes-file notes.md

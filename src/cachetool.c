@@ -19,6 +19,7 @@
 // Exit codes: 0 success (for `check`: match), 1 `check` only: MISMATCH, 2 usage, 3 error (a file
 // that cannot be read or written, a Vulkan call that failed).
 // Build: make -C src   (x86_64, like the game). Run with DYLD_LIBRARY_PATH=<game>/bin/osx64.
+#include "radeon.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,10 +76,11 @@ int main(int argc, char** argv) {
         printHeader(argv[2], data, size);
         return 0;
     }
+    int probe = argc == 2 && !strcmp(argv[1], "device");
     int check = argc == 3 && !strcmp(argv[1], "check");
     int prime = argc == 3 && !strcmp(argv[1], "prime");
-    if (!check && !prime && (argc < 4 || strcmp(argv[1], "merge"))) {
-        fprintf(stderr, "usage: cachetool info <blob> | check <blob> | prime <blob> | merge <out.blob> <in.blob>...\n");
+    if (!probe && !check && !prime && (argc < 4 || strcmp(argv[1], "merge"))) {
+        fprintf(stderr, "usage: cachetool device | info <blob> | check <blob> | prime <blob> | merge <out.blob> <in.blob>...\n");
         return 2;
     }
 
@@ -87,22 +89,35 @@ int main(int argc, char** argv) {
     VkInstance instance;
     VkResult r = vkCreateInstance(&ici, NULL, &instance);
     if (r) die("vkCreateInstance", r);
-    uint32_t count = 1;
-    VkPhysicalDevice gpu;
-    r = vkEnumeratePhysicalDevices(instance, &count, &gpu);
-    if (r < 0 || count == 0) die("vkEnumeratePhysicalDevices", r);
+    uint32_t count = 0;
+    r = vkEnumeratePhysicalDevices(instance, &count, NULL);
+    if (r != VK_SUCCESS || !count) die("no Vulkan devices", r);
+    VkPhysicalDevice *devices = calloc(count, sizeof *devices);
+    if (!devices) die("out of memory", 0);
+    r = vkEnumeratePhysicalDevices(instance, &count, devices);
+    if (r != VK_SUCCESS) die("incomplete device enumeration", r);
+    uint32_t chosen = UINT32_MAX;
     VkPhysicalDeviceProperties props;
+    for (uint32_t i = 0; i < count; ++i) {
+        vkGetPhysicalDeviceProperties(devices[i], &props);
+        if (probe) printf("GPU[%u] %s vendor=%#x device=%#x\n", i, props.deviceName, props.vendorID, props.deviceID);
+        if (!targetGPU(props.vendorID, props.deviceID)) continue;
+        if (chosen != UINT32_MAX) die("multiple GPUs match 1002:7340", 0);
+        chosen = i;
+    }
+    if (chosen == UINT32_MAX) die("AMD Radeon Pro 5500M (1002:7340) unavailable", 0);
+    VkPhysicalDevice gpu = devices[chosen];
+    free(devices);
     vkGetPhysicalDeviceProperties(gpu, &props);
+    printf("device-index=%u\n", chosen);
     printf("device: %s vendor=%#x device=%#x uuid=", props.deviceName, props.vendorID, props.deviceID);
     for (int i = 0; i < 16; i++) printf("%02X", props.pipelineCacheUUID[i]);
     printf("\n");
+    if (probe) return 0;
     if (check) { // same fields the game compares before it uses a blob
         size_t size;
         unsigned char* data = readFile(argv[2], &size);
-        uint32_t h[4] = { 0 };
-        if (size >= 32) memcpy(h, data, 16);
-        int ok = size >= 32 && h[0] == 32 && h[1] == 1 && h[2] == props.vendorID && h[3] == props.deviceID &&
-                 !memcmp(data + 16, props.pipelineCacheUUID, 16);
+        int ok = matchingBlob(data, size, props.vendorID, props.deviceID, props.pipelineCacheUUID);
         printHeader(argv[2], data, size);
         printf("%s\n", ok ? "match" : "MISMATCH");
         return ok ? 0 : 1;
@@ -121,6 +136,8 @@ int main(int argc, char** argv) {
         size_t size;
         unsigned char* data = readFile(argv[first + i], &size);
         printHeader(argv[first + i], data, size);
+        if (!matchingBlob(data, size, props.vendorID, props.deviceID, props.pipelineCacheUUID))
+            die("cache header does not match the selected Radeon and MoltenVK", 0);
         VkPipelineCacheCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size, .pInitialData = data };
         double start = now();
         r = vkCreatePipelineCache(device, &pci, NULL, &caches[i]);

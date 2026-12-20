@@ -1,7 +1,7 @@
 #!/bin/bash
 # One offline benchmark run: plays a fixed replay window as a timedemo and summarizes frame times.
 #
-#   experiments/bench.sh --i-am-offline <label> [extra game arguments...]
+#   experiments/bench.sh --i-am-offline <label>
 #
 # Default: Steam must be running in Offline Mode, so the game loads your own settings from
 # Steam's userdata folder. NOSTEAM=1 runs without Steam instead (-nosteam; game default settings).
@@ -23,12 +23,7 @@
 # changed (the game resets it when it thinks the graphics device changed) and every other changed
 # file there is reported (facts.txt; e.g. +fps_max persists into machine_convars.vcfg).
 # An interrupted run (Ctrl-C, kill) still removes sdl_herodemo.cfg and restores video.txt.
-# LAUNCHER=<script> starts the game through that script, the way Steam does with
-# "<script> %command%" in the launch options (used to measure through src/bin/Dota2Launcher.app/Contents/MacOS/Dota2Launcher).
-# INJECT=<dylib> loads that library into the game (DYLD_INSERT_LIBRARIES): src/capture-hook/fozcapture writes
-# <output>/capture.foz.
-# LIB_FIRST=<folder> puts that folder before the game's own in DYLD_LIBRARY_PATH (a library of the same name there
-# is loaded instead of the game's; FINDINGS 2026-11-28); recorded as lib_first=.
+# The Intel benchmark runs the stock game directly. No alternate libraries or wrappers.
 # HERO_INDEX=<n> puts the spectator camera on hero n (default 0; set by `workload fresh`).
 # MVK_* and MTL_* variables in the caller's environment are passed to the game and recorded.
 # ROSETTA_*, OBJC_* and SDL_* variables reach the game the same way and are recorded as other_env=.
@@ -67,12 +62,13 @@ else
 fi
 
 die() { echo "bench: $*" >&2; exit 1; }
-[ "${1:-}" = --i-am-offline ] && [ -n "${2:-}" ] || die "usage: experiments/bench.sh --i-am-offline <label> [extra game arguments...]"
+[ "${1:-}" = --i-am-offline ] && [ -n "${2:-}" ] || die "usage: experiments/bench.sh --i-am-offline <label>"
 LABEL=$2; shift 2
 case $LABEL in *[!A-Za-z0-9._-]*) die "label may only contain letters, digits, '.', '_' and '-'" ;; esac
 case ${CACHE_STATE:-} in ''|cold|warm) ;; *) die "CACHE_STATE must be cold or warm" ;; esac
 case ${GAME_MODE:-} in ''|on|off|auto) ;; *) die "GAME_MODE must be on, off or auto" ;; esac
-[ -z "${INJECT:-}" ] || [ -f "$INJECT" ] || die "INJECT library not found: $INJECT"
+[ -z "${INJECT:-}${LAUNCHER:-}${LIB_FIRST:-}${DYLD_INSERT_LIBRARIES:-}" ] || die "stock libraries and game only"
+[ "$#" = 0 ] || die "this benchmark uses the fixed Intel launch options"
 BIN=$GAME/bin/osx64/dota2.app/Contents/MacOS/dota2
 [ -x "$BIN" ] || die "game binary not found: $BIN"
 [ -f "$DEMO" ] || die "replay not found: $DEMO"
@@ -101,7 +97,7 @@ mkdir -p "$OUT" || die "cannot create $OUT"
 USERCFG=${USERCFG:-$(ls -d "$HOME/Library/Application Support/Steam/userdata"/*/570/local/cfg 2>/dev/null | head -1)}
 [ -z "$NOSTEAM" ] && [ -d "$USERCFG" ] && cp -Rp "$USERCFG" "$OUT/usercfg-before"
 ARGS=(${STEAM_ARGS[@]+"${STEAM_ARGS[@]}"} -insecure -vulkan -novid -console -condebug +sv_lan 1 +sv_cheats 1
-    +@panorama_min_comp_layer_dimension 0 -prewarm_panorama)
+    -high +map_enable_background_maps 0)
 SCENARIO=${SCENARIO:-replay}
 DEMOCFG=$GAME/dota/cfg/sdl_herodemo.cfg
 created_cfg=0 usercfg_checked=0
@@ -181,9 +177,7 @@ echo "bench: launching Dota 2 (label $LABEL); it quits by itself. Do not touch t
 cd "$GAME" || die "cannot enter $GAME"
 ulimit -n 2048
 /usr/bin/caffeinate -di /usr/bin/sandbox-exec -p "$NO_NETWORK" /usr/bin/env \
-    DYLD_LIBRARY_PATH="${LIB_FIRST:+$LIB_FIRST:}$GAME/bin/osx64:$STEAM_LIBS" ${INJECT:+DYLD_INSERT_LIBRARIES="$INJECT"} \
-    ${INJECT:+HOOK_OUT="$OUT"} \
-    ${LAUNCHER:+"$LAUNCHER"} "$BIN" "${ARGS[@]}" > >(perl -MTime::HiRes=time -ne 'BEGIN { $| = 1 } printf "%.3f %s", time, $_' >"$OUT/stdout.log") 2>&1 &
+    DYLD_LIBRARY_PATH="$GAME/bin/osx64:$STEAM_LIBS" "$BIN" "${ARGS[@]}" > >(perl -MTime::HiRes=time -ne 'BEGIN { $| = 1 } printf "%.3f %s", time, $_' >"$OUT/stdout.log") 2>&1 &
 pid=$!
 # Context sampler: every 5 s the frontmost app and the three busiest processes, to explain slow runs
 # (context.log; light: lsappinfo and ps only).

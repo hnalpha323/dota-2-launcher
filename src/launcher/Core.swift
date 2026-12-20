@@ -4,8 +4,8 @@ import CryptoKit
 import Foundation
 
 let appVersion = "1.2.0"
-let appName = "Dota 2 Launcher"
-let projectPage = "https://github.com/vprodan/dota-2-launcher"
+let appName = "Dota 2 Launcher Intel"
+let projectPage = "https://github.com/hnalpha323/dota-2-launcher"
 
 /// Where the About window's "Third-party software and licences" leads: the notices a packaged app carries next to the
 /// licence texts (Contents/Resources/licenses/, put there by `make dist`), else the project's copy of the same file.
@@ -15,7 +15,7 @@ func thirdPartyNoticesURL(resources: URL? = Bundle.main.resourceURL) -> URL {
     }
     return URL(string: projectPage + "/blob/main/THIRD_PARTY_NOTICES.md")!
 }
-let releasesPage = projectPage + "/releases/latest" // README, "Install"
+let releasesPage = projectPage + "/actions/workflows/build.yml"
 let fm = FileManager.default
 /// The folder and preview flags of this run (LaunchFlags, Incremental.swift).
 let launchFlags = LaunchFlags.parse(Array(CommandLine.arguments.dropFirst()))
@@ -30,14 +30,9 @@ func helper(_ name: String) -> URL { Bundle.main.bundleURL.appendingPathComponen
 /// Metal compiler store its results in Dota's cache folder.
 let rebuildBinary = helper("RebuildShaders.app/Contents/MacOS/rebuildshaders")
 let shaderLister = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/VcsExport.dll") // reads the game files (make vcsexport)
-/// Starts the game as dota.sh does with the experimental options' folders first in DYLD_LIBRARY_PATH (src/launch/game-launch.c;
-/// in the bundle only when one of the options is: KosmicKrisp.swift, TextLibs.swift).
-let gameLauncher = helper("game-launch")
-/// This app's program, as Steam's launch option must start it.
-var appExecutablePath: String { Bundle.main.executablePath ?? Bundle.main.bundlePath + "/Contents/MacOS/Dota2Launcher" }
 
 /// Everything the app writes lives here (the game-file export, cache backups, logs). --data points elsewhere.
-let dataDir = folder("--data", NSHomeDirectory() + "/Library/Application Support/Dota2Launcher")
+let dataDir = folder("--data", NSHomeDirectory() + "/Library/Application Support/Dota2LauncherIntel")
 let logFile = dataDir.appendingPathComponent("launcher.log")
 let stampFile = dataDir.appendingPathComponent("caches/stamp.txt")
 /// SHA-256 (first 8 bytes) of the blob the last rebuild installed, and a copy of it (kept only when the app's
@@ -285,97 +280,6 @@ func videoSettingsFile() -> URL? {
         .filter { fm.fileExists(atPath: $0.path) }.max { modified($0) < modified($1) }
 }
 
-// MARK: - Steam's launch option for Dota 2 (read only)
-
-/// What Steam's launch option for Dota 2 says about this app (Help.swift, launchOptionState): read from the account's
-/// userdata/<account id>/config/localconfig.vdf (the account: steamAccountForLaunchOption). Steam writes that file when
-/// it exits or changes a setting, so a change made a moment ago may not be there yet; the window reads it again at each
-/// refresh (cached while the files are unchanged), never polls. Nothing is written, and neither the account id nor the
-/// options' text is logged. `--preview-launchoption set|othercopy|notset|othercommand|unknown` in `--preview` forces it.
-enum SteamLaunchOption {
-    private static var cached: (signature: String, state: LaunchOptionState, threads: Int?)?
-    private static let lock = NSLock()
-
-    static var preview: LaunchOptionState? {
-        guard previewMode, let s = launchFlags["--preview-launchoption"] else { return nil }
-        return LaunchOptionState.allCases.first { $0.rawValue.lowercased() == s.lowercased() } ?? .unknown
-    }
-
-    private static var reading = false
-
-    private static func configs() -> (loginUsers: URL, configs: [(id: String, file: URL)], signature: String) {
-        let userdata = steamDir.appendingPathComponent("userdata")
-        let loginUsers = steamDir.appendingPathComponent("config/loginusers.vdf")
-        func stamp(_ url: URL) -> String {
-            guard let a = try? fm.attributesOfItem(atPath: url.path) else { return "-" }
-            return "\((a[.size] as? NSNumber)?.intValue ?? -1):\((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
-        }
-        let ids = ((try? fm.contentsOfDirectory(atPath: userdata.path)) ?? []).filter { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
-        let configs = ids.map { (id: $0, file: userdata.appendingPathComponent("\($0)/config/localconfig.vdf")) }
-            .filter { fm.isReadableFile(atPath: $0.file.path) }
-        return (loginUsers, configs, ([stamp(loginUsers)] + configs.map { "\($0.id)=\(stamp($0.file))" }).joined(separator: " "))
-    }
-
-    /// Reads and parses the files (a localconfig.vdf can be several MB: not for the main thread of the window).
-    private static func read(loginUsers: URL, configs: [(id: String, file: URL)]) -> (state: LaunchOptionState, threads: Int?) {
-        func modified(_ url: URL) -> Date { ((try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date) ?? .distantPast }
-        var parsed: [String: (options: String, dotaEntry: Bool)] = [:]
-        for c in configs {
-            if let text = try? String(contentsOf: c.file, encoding: .utf8) { parsed[c.id] = steamLaunchOptions(localConfig: text) }
-        }
-        let accounts = configs.filter { parsed[$0.id] != nil }.sorted { modified($0.file) > modified($1.file) }
-            .map { (id: $0.id, dotaEntry: parsed[$0.id]!.dotaEntry) }
-        guard let id = steamAccountForLaunchOption(loginUsers: try? String(contentsOf: loginUsers, encoding: .utf8), accounts: accounts),
-              let found = parsed[id] else { return (.unknown, nil) }
-        return (launchOptionState(found.options, executable: appExecutablePath), steamOptionThreads(found.options))
-    }
-
-    /// The state as Steam's files say it now. The window's rows call it on the main thread: when the files changed
-    /// since the last read it returns the last known state (unknown the first time), reads in the background and posts
-    /// `.launcherRefreshed` when done, so the rows draw again. `wait`: read now (the no-window commands).
-    /// The state the rows go by (Help.swift, launchOptionEffective): the user's "Done, it's set" counts while Steam's
-    /// files cannot be read.
-    static func state(wait: Bool = false) -> LaunchOptionState {
-        if let forced = preview { return forced }
-        return launchOptionEffective(fileState(wait: wait), confirmed: UserDefaults.standard.bool(forKey: launchOptionConfirmedKey))
-    }
-
-    /// `-threads <n>` in Steam's own launch options as last read (nil: none, or not read yet); the preview's
-    /// `--preview-launchsettings steamthreads` gives 6.
-    static func steamThreads() -> Int? {
-        if previewMode { return launchFlags["--preview-launchsettings"] == "steamthreads" ? 6 : nil }
-        _ = fileState(wait: false)
-        lock.lock(); defer { lock.unlock() }
-        return cached?.threads
-    }
-
-    /// What Steam's files say. The window's rows call it on the main thread: when the files changed since the last read
-    /// it returns the last known state (unknown the first time), reads in the background and posts `.launcherRefreshed`
-    /// when done, so the rows draw again. `wait`: read now (the no-window commands).
-    static func fileState(wait: Bool = false) -> LaunchOptionState {
-        let now = configs()
-        lock.lock()
-        if let c = cached, c.signature == now.signature { lock.unlock(); return c.state }
-        let last = cached?.state ?? .unknown
-        if !wait {
-            if !reading {
-                reading = true
-                DispatchQueue.global(qos: .utility).async {
-                    let r = read(loginUsers: now.loginUsers, configs: now.configs)
-                    lock.lock(); cached = (now.signature, r.state, r.threads); reading = false; lock.unlock()
-                    DispatchQueue.main.async { NotificationCenter.default.post(name: .launcherRefreshed, object: nil) }
-                }
-            }
-            lock.unlock()
-            return last
-        }
-        lock.unlock()
-        let r = read(loginUsers: now.loginUsers, configs: now.configs)
-        lock.lock(); cached = (now.signature, r.state, r.threads); lock.unlock()
-        return r.state
-    }
-}
-
 // MARK: - State of the caches
 
 struct CacheState {
@@ -406,7 +310,7 @@ func readState(forceRebuild: Bool = false) -> CacheState {
     state.gameFound = fm.fileExists(atPath: moltenVK.path)
     state.build = gameBuild()
     state.blobBytes = fileSize(liveBlob)
-    state.metalPresent = fm.fileExists(atPath: moltenVKMetalFolder().path) // MoltenVK's, wherever it is (KosmicKrisp.swift)
+    state.metalPresent = fm.fileExists(atPath: metalCache.path)
     state.unavailable = invokerUnavailable()
     guard state.gameFound else { return state }
     let stored = storedStamp()
@@ -484,7 +388,7 @@ func readResumePoint(plan: RebuildPlan, now: Stamp, stored: Stamp?) -> ResumePoi
 func blobMismatch() -> String? {
     let check = run(helper("cachetool").path, ["check", liveBlob.path], environment: ["DYLD_LIBRARY_PATH": gameBin.path])
     if check.status == 1 { return "shader cache does not match this GPU / macOS" }
-    if check.status != 0 { log("cachetool check failed (exit \(check.status)): \(check.output.suffix(200))") }
+    if check.status != 0 { log("cachetool check failed: " + check.output.suffix(300)); return "Radeon cache check failed (see launcher.log)" }
     return nil
 }
 
@@ -498,10 +402,9 @@ func blobMismatch() -> String? {
 /// the growth follows the compile count within 6 %). That growth is the progress shown meanwhile.
 let firstStartFile = dataDir.appendingPathComponent("caches/first-start.txt")
 
-/// Total size of Apple's Metal library cache files for Dota (all `libraries.data` under it) in MoltenVK's folder, wherever
-/// it is (KosmicKrisp.swift, moltenVKMetalFolder: kept aside while KosmicKrisp's is live).
+/// Total size of Apple's Metal library cache files for Dota.
 func metalLibraryBytes() -> Int {
-    guard let files = fm.enumerator(at: moltenVKMetalFolder(), includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+    guard let files = fm.enumerator(at: metalCache, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
     var total = 0
     for case let file as URL in files where file.lastPathComponent == "libraries.data" { total += fileSize(file) }
     return total
@@ -536,47 +439,6 @@ enum RebuildProgress {
     /// overall bar, percent and Dock bar, and the note of what a resumed rebuild goes on from: RebuildTracker,
     /// Incremental.swift)
     case step(RebuildStepStart)
-    /// a step with its own text and measure, 0...1, outside the shader work's plan (the app update's download, AppUpdate.swift)
-    case measured(String, Double)
-}
-
-/// A row job's one overall percent (KosmicKrisp.swift's build, TextLibs.swift's Prepare fonts): its phases' expected
-/// seconds (Help.swift, phasedFraction), the running phase's text and its own fraction when it has one (else by time,
-/// timedOwn), reported as `.measured` once a second from a thread of its own until `stop()`. The window shows it never
-/// going down (main.swift, showStep).
-final class PhaseTicker {
-    private let lock = NSLock()
-    private let seconds: [Double]
-    private let progress: (RebuildProgress) -> Void
-    private var phase = 0, text = "", own: Double?, phaseStarted = Date()
-    private let done = DispatchSemaphore(value: 0)
-
-    init(seconds: [Double], progress: @escaping (RebuildProgress) -> Void) {
-        self.seconds = seconds
-        self.progress = progress
-        DispatchQueue.global(qos: .utility).async { [self] in
-            while done.wait(timeout: .now() + 1) == .timedOut { report() }
-        }
-    }
-
-    /// Phase `phase` begins (its own fraction from time until `set(own:)`).
-    func enter(_ phase: Int, text: String) {
-        lock.lock(); self.phase = phase; self.text = text; own = nil; phaseStarted = Date(); lock.unlock()
-        report()
-    }
-    func set(text: String) { lock.lock(); self.text = text; lock.unlock(); report() }
-    func set(own: Double) { lock.lock(); self.own = own; lock.unlock() }
-    /// Seconds since the running phase began.
-    var elapsed: Double { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(phaseStarted) }
-    func stop() { done.signal() }
-
-    private func report() {
-        lock.lock()
-        let p = phase, t = text
-        let o = own ?? timedOwn(elapsed: Date().timeIntervalSince(phaseStarted), expected: seconds.indices.contains(p) ? seconds[p] : 0)
-        lock.unlock()
-        progress(.measured(t, phasedFraction(seconds, phase: p, own: o)))
-    }
 }
 
 /// Puts back the caches kept for the shader quality video.txt names (putBackLevel, Update.swift), or the kept blob
@@ -610,6 +472,24 @@ func rebuildCaches(state: CacheState, progress: @escaping (RebuildProgress) -> V
     return rebuildWithInvoker(progress: progress)
 }
 
+// Enumerate using the exact game library. The replayer also validates IDs in its own process,
+// so a change in device order between processes fails closed.
+func radeonIndex(report: Bool = false) -> Int? {
+    let probe = run(helper("cachetool").path, ["device"], environment: ["DYLD_LIBRARY_PATH": gameBin.path])
+    let lines = probe.output.split(whereSeparator: \.isNewline)
+    guard probe.status == 0, let row = lines.first(where: { $0.hasPrefix("device-index=") }),
+          let index = Int(row.dropFirst("device-index=".count)), index >= 0 else {
+        log("Radeon detection failed: " + probe.output.suffix(400))
+        return nil
+    }
+    if report {
+        for line in lines where line.hasPrefix("GPU[") || line.hasPrefix("device:") || line == row {
+            log(String(line))
+        }
+    }
+    return index
+}
+
 /// One run of the replay helper (Fossilize) over `database` into the pipeline cache `cache`, with the game's
 /// MoltenVK. MoltenVK's activity log prints one "Compile MTLFunctions into a pipeline" line per compiled
 /// pipeline; `compiled` gets the running count. The game compresses cached shaders with LZ4 (3), so the
@@ -621,8 +501,9 @@ func runReplay(_ replayer: URL, database: URL, cache: URL, extra: [String] = [],
                "MVK_CONFIG_PERFORMANCE_TRACKING": "1", "MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE": "1"]
     if readOnly { env["FOSSILIZE_PIPELINE_CACHE_READONLY"] = "1" }
     let counter = MarkerCounter(["Compile MTLFunctions into a pipeline", "Failed to create graphics pipeline", "Shader library compile failed"])
+    guard let index = radeonIndex() else { return (3, 0, 0, 0) }
     let lock = NSLock()
-    let result = run(replayer.path, [database.path, "--on-disk-pipeline-cache", cache.path] + extra + ["--num-threads", "8"],
+    let result = run(replayer.path, [database.path, "--device-index", String(index), "--on-disk-pipeline-cache", cache.path] + extra + ["--num-threads", "8"],
                      environment: env, work: true, keepOutput: false) { text in
         lock.lock(); counter.feed(text); let count = counter.counts[0]; lock.unlock()
         compiled(count)
@@ -634,6 +515,12 @@ func runReplay(_ replayer: URL, database: URL, cache: URL, extra: [String] = [],
 /// Puts `source` in place of the live blob atomically: a copy next to it, then rename(2), so the game never
 /// sees a half-written blob (a truncated blob fails MoltenVK's cache load; damaged bytes can abort it).
 func placeBlob(_ source: URL) -> String? {
+    let checked = run(helper("cachetool").path, ["check", source.path], environment: ["DYLD_LIBRARY_PATH": gameBin.path])
+    guard checked.status == 0 else {
+        log("install rejected: " + checked.output.suffix(400))
+        return "Cache does not match the Radeon Pro 5500M and the game's MoltenVK."
+    }
+    guard !isRunning("dota2") else { return "Dota 2 was started during the cache check" }
     let staging = liveCacheDir.appendingPathComponent("shaders.cache.blob.new")
     try? fm.removeItem(at: staging)
     do { try fm.copyItem(at: source, to: staging) } catch { return "could not install the shader cache: \(error.localizedDescription)" }
@@ -759,10 +646,10 @@ func gameLengthExecutable(copying source: URL, tag: String) -> URL? {
     return nil
 }
 
-/// /private/tmp/dota-2-launcher-<uid>, created with mode 0700 and used only when it is a real folder of this user's
+/// /private/tmp/dota-2-launcher-intel-<uid>, created with mode 0700 and used only when it is a real folder of this user's
 /// (not a link, no one else's), so no other account can swap the executables placed in it.
 func privateTempFolder() -> URL? {
-    let path = "/private/tmp/dota-2-launcher-\(getuid())"
+    let path = "/private/tmp/dota-2-launcher-intel-\(getuid())"
     _ = mkdir(path, 0o700)
     var info = stat()
     guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == getuid(), (info.st_mode & 0o077) == 0 else {

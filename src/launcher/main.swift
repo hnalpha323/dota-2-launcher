@@ -1,4 +1,4 @@
-// Dota 2 Launcher: a standalone app you open instead of pressing Play in Steam. It finds the
+// Dota 2 Launcher Intel: a standalone app you open instead of pressing Play in Steam. It finds the
 // Dota 2 install through Steam's own records (Core.swift, findGame), shows the state of the
 // shader caches, does the work that is due while the game is still closed (a build, rebuild or update check only with
 // "Build the shader caches automatically" on, off by default since 2026-11-29, Help.swift dueWorkStartsNow, or when Rebuild shaders
@@ -24,29 +24,11 @@
 // Without a window: --info (game and cache state), --rebuild, --repair, --derive; --prepare runs the export and
 // rules only; --update, --fingerprint, --plan, --diff and --delta-run check the incremental rebuild (Update.swift);
 // --tier-run measures the two steps of a tiered rebuild against scratch copies (Invoker.swift); --clean removes the
-// shader caches the app built (CleanCache.swift; the window's "Remove the shader caches"); --update-check asks GitHub for a
-// newer version of the app (AppUpdate.swift: the window's line and the app menu install it on the user's click;
-// --update-from tests that).
-// Log and data: ~/Library/Application Support/Dota2Launcher/. Build: make
+// shader caches the app built (CleanCache.swift).
+// Log and data: ~/Library/Application Support/Dota2LauncherIntel/. Build: make
 import Cocoa
 
 var previewMode = false
-/// Opened by the app's own update (AppUpdate.swift relaunches with --after-update): no automatic start in this run, and
-/// the text line says which version is now installed.
-var afterUpdate = false
-
-/// Work a row of the window starts in place of the due work (Launcher.startJob; KosmicKrisp.swift builds its cache
-/// this way): its first text line, the work itself (on the work's thread; nil: done, else the failure) and the text line
-/// after it (from the failure and the seconds it ran).
-struct RowJob {
-    let title: String
-    let run: (@escaping (RebuildProgress) -> Void) -> String?
-    let notice: (String?, Int) -> String
-    /// On the main thread once the job has ended and the window shows its result, and after Skip and play (then always
-    /// with a failure); gets the failure (nil: done). The app update opens the new version and quits here (AppUpdate.swift).
-    var finished: ((String?) -> Void)? = nil
-}
-
 final class Launcher: NSObject, NSApplicationDelegate {
     let command: [String]
     var forceRebuild = false // set by the Rebuild button
@@ -61,8 +43,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
     var launchStarted: Date?
     /// Skip and play was pressed: the game starts once the stopped work has ended (playClicked, startWork).
     var skipped = false
-    /// Work a row asked for in place of the due work (KosmicKrisp.swift: its cache), run by the next startWork.
-    var pendingJob: RowJob?
     /// Dota 2 appeared while work ran and the work was stopped (gameStopsWork, Help.swift); cleared when work next begins.
     var stoppedForGame = false
     /// Option was held as the app opened: no automatic start in this run (Help.swift, autoStartNow). The window says
@@ -93,12 +73,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     /// What is due in `state`, for the decisions in Help.swift.
-    /// The KosmicKrisp cache's part is read now (two small files): the switch changes it without a new state.
     var dueInputs: DueWorkInputs {
-        let kk = kosmicKrispDueNow()
         return DueWorkInputs(putBack: state.levelPlan.isPutBack, restoreBlob: state.restoreBlob, rebuild: state.rebuildReason != nil,
-                             updateDue: state.updateDue != nil, unavailable: state.unavailable != nil, heldBack: state.heldBack != nil,
-                             kosmicKrisp: kk.due, kosmicKrispHeldBack: kk.heldBack)
+                             updateDue: state.updateDue != nil, unavailable: state.unavailable != nil, heldBack: state.heldBack != nil)
     }
 
     /// Whether the due work runs now (Help.swift, dueWorkStartsNow): the two put-backs always (seconds); a build, rebuild,
@@ -163,27 +140,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             WorkAlert.shared.attach()
         }
         if !viaSteamOption { startGameWatcher() } // keep an eye on whether the game is running (it may be started elsewhere)
-        if afterUpdate { log("opened by the update of the app (no automatic start this time)"); notice = afterUpdateNotice(version: appVersion); refresh() }
         if workDue { startWork() } else { autoStartIfWanted(workFailed: false) }
-        showLaunchOptionGuideOnce()
-    }
-
-    /// The launch option's steps, once ever by themselves (Help.swift, launchOptionGuideAutoShow): read from Steam's
-    /// files off the main thread first, so a launch option that is set never shows it. A window with a sheet up, a
-    /// game that started meanwhile or an app that became the game: next time.
-    func showLaunchOptionGuideOnce() {
-        guard !defaults.bool(forKey: launchOptionGuideShownKey), !viaSteamOption else { return }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let state = SteamLaunchOption.state(wait: true)
-            DispatchQueue.main.async {
-                guard let self = self, let window = self.window, window.isVisible, window.attachedSheet == nil, !self.launched,
-                      launchOptionGuideAutoShow(shown: self.defaults.bool(forKey: launchOptionGuideShownKey), state: state,
-                                                viaSteamOption: self.viaSteamOption, preview: previewMode) else { return }
-                self.defaults.set(true, forKey: launchOptionGuideShownKey)
-                log("launch option: its steps shown once (Steam's settings say: \(launchOptionReportText(state)))")
-                showLaunchOptionGuide(on: window)
-            }
-        }
     }
 
     /// Whether the app ends after the game was asked to start: only with --quiet (no window to keep). The launch option
@@ -261,7 +218,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                          launched: launched, canStart: state.gameFound || viaSteamOption, workFailed: workFailed, optionHeld: option)
         }
         // opened by the app's own update (--after-update): the user pressed Install, not Play; no automatic start this time
-        guard wanted(optionAtLaunch || afterUpdate) else {
+        guard wanted(optionAtLaunch) else {
             if optionAtLaunch && !optionNoted && wanted(false) { // it would have started the game now: say why it did not
                 optionNoted = true
                 log("automatic start skipped: Option held at launch")
@@ -370,13 +327,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         window.endSheet(sheet, returnCode: .cancel)
     }
 
-    /// The app menu (About; Check for Updates..., Update Automatically and the update status, AppUpdate.swift
-    /// AppUpdateMenu; Quit) and the Window menu (Close, and Show Window for a closed window).
     func buildMenu() {
         let menu = NSMenu()
         menu.addItem(withTitle: "About \(appName)", action: #selector(showAbout(_:)), keyEquivalent: "").target = self
-        menu.addItem(.separator())
-        AppUpdateMenu.shared.install(in: menu, at: menu.items.count, launcher: self)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let item = NSMenuItem()
@@ -420,7 +373,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 288),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false // closing hides it (applicationShouldHandleReopen shows it again)
-        window.title = previewMode ? "Dota 2 Launcher (preview)" : "Dota 2 Launcher"
+        window.title = previewMode ? appName + " (preview)" : appName
         let view = window.contentView!
         view.addSubview(top)
         func add(_ control: NSView, _ frame: NSRect) { control.frame = frame; top.addSubview(control) }
@@ -537,10 +490,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             else { warningSampler.stop() }
         }
         let warnings = previewWarnings ?? (gameRunning ? [] : preflightWarnings(preflightInputs(sample ?? SystemSampler.sample())))
-        // after the warnings, the line of a newer version of the app (AppUpdate.swift), not a warning: its own symbol and a
-        // "What's new" link to the release page
-        let updateLine = appUpdateMainLine()
-        let lines = warnings + [updateLine?.text].compactMap { $0 }
+        let lines = warnings + ["VAC treatment of externally built caches is unknown. Test offline."]
         guard lines != warningTexts else { return }
         warningTexts = lines
         warningViews.forEach { $0.removeFromSuperview() }
@@ -553,10 +503,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .regular))
         }
         for (index, text) in lines.enumerated() {
-            let isUpdate = index >= warnings.count
             let y = warningsTop + extra - warningLineHeight * CGFloat(index + 1)
             let icon = NSImageView(frame: NSRect(x: 20, y: y + 1, width: 14, height: 14))
-            icon.image = isUpdate ? symbol("arrow.down.circle", "Update") : symbol("exclamationmark.triangle", "Warning")
+            icon.image = symbol("exclamationmark.triangle", "Warning")
             icon.contentTintColor = .secondaryLabelColor
             let label = NSTextField(labelWithString: text)
             label.font = .systemFont(ofSize: 11)
@@ -565,29 +514,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
             label.toolTip = text
             label.frame = NSRect(x: 38, y: y, width: top.frame.width - 58, height: 16)
             for view in [icon, label] { top.addSubview(view); warningViews.append(view) }
-            if isUpdate, let line = updateLine {
-                // the links after the text: Install (the confirmation first) and What's new (the release page)
-                let links = [("Install", line.install), ("What's new", line.open)].compactMap { pair in pair.1.map { (pair.0, $0) } }
-                let buttons = links.map { (title, run) -> NSButton in
-                    let link = NSButton(title: title, target: nil, action: nil)
-                    link.isBordered = false
-                    link.font = .systemFont(ofSize: 11)
-                    link.contentTintColor = .linkColor
-                    link.sizeToFit()
-                    link.onAction { _ in run() }
-                    return link
-                }
-                let linksWidth = buttons.reduce(0) { $0 + $1.frame.width + 6 }
-                let textWidth = min(label.fittingSize.width, top.frame.width - 58 - linksWidth - 2)
-                label.frame.size.width = textWidth
-                var x = 38 + textWidth + 6
-                for link in buttons {
-                    link.frame = NSRect(x: x, y: y - 1, width: link.frame.width, height: 18)
-                    x += link.frame.width + 6
-                    top.addSubview(link)
-                    warningViews.append(link)
-                }
-            }
         }
         layoutWindow()
     }
@@ -671,8 +597,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         for box in [autoBuild, autoStart, quitAfterStart] { box.target = nil; box.action = nil }
         // --preview-work <fraction>[,<step>]: the window as if work ran at that overall fraction;
         // --preview-idle <step>[,<passes kept>]: idle with a rebuild that an earlier run stopped there
-        if let spec = launchFlags["--preview-job"] { showPreviewJob(spec) }
-        else if let spec = launchFlags["--preview-work"] { showPreviewWork(spec) }
+        if let spec = launchFlags["--preview-work"] { showPreviewWork(spec) }
         else if let spec = launchFlags["--preview-idle"] { showPreviewIdle(spec) }
         // --preview-firststart <fraction>: the first-start watcher's lines and bar at that fraction ("-": the game
         // still starting, no growth yet); no timer, the window stays a normal one, the Dock bar is not drawn
@@ -703,9 +628,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
             notice = "Notification (not posted): \(text)"
             refresh()
         }
-        // --preview-update latest|available|failed|never|installing: the app menu's update items and the window's line in that state, with
-        // sample values and no network (AppUpdate.swift)
-        if let which = launchFlags["--preview-update"] { AppUpdateFeature.preview(which, launcher: self) }
         // --preview-help rebuild, fullset, clean or cleanbusy: that button's sheet at once, as if its condition held (for review
         // and screenshots of the text); quit or skip: the start-over sheet with sample values
         let forced: HelpText?
@@ -716,15 +638,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
             forced = nil
             let which = launchFlags["--preview-help"]!
             DispatchQueue.main.async { CleanCacheFeature.previewSheet(which, launcher: self) }
-        case "tlguide", "kkguide", "guide": forced = launchOptionGuide(executable: appExecutablePath, state: SteamLaunchOption.state()) // the shared launch-option sheet
-        case "tlprepare", "tlprepbusy": // the sheets of the text libraries' Prepare fonts (TextLibs.swift)
-            forced = nil
-            let which = launchFlags["--preview-help"]!
-            DispatchQueue.main.async { TextLibsFeature.previewSheet(which, launcher: self) }
-        case "update", "updatemove": // the Updates row's confirmation and its sheet for a translocated app (AppUpdate.swift)
-            forced = nil
-            let which = launchFlags["--preview-help"]!
-            DispatchQueue.main.async { AppUpdateFeature.previewSheet(which, launcher: self) }
         case "quit", "skip":
             forced = nil
             let sample = RunningStep(step: .replay, seconds: 130)
@@ -790,27 +703,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
         showProgress()
     }
 
-    /// `--preview-job kk|fonts[,<fraction>]` in `--preview`: a row job's bar, text and percent (KosmicKrisp's build,
-    /// Prepare fonts) at that overall fraction, from the same phases as the real job (PhaseTicker); inert.
-    func showPreviewJob(_ spec: String) {
-        let parts = spec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        let wanted = min(max(Double(parts.count > 1 ? parts[1] : "") ?? 0.5, 0), 1)
-        let seconds = parts.first == "fonts" ? prepareFontsPhaseSeconds : kosmicKrispPhaseSeconds(pipelines: 349_971, derive: true)
-        let phase = (0..<seconds.count).last { phasedFraction(seconds, phase: $0, own: 0) <= wanted } ?? 0
-        let text: String
-        if parts.first == "fonts" {
-            text = ["Prepare fonts: reading the game's style and layout files...", "Prepare fonts: the labels of 1200 of 1884 layout files...",
-                    "Prepare fonts: writing the fonts file..."][phase]
-        } else {
-            text = phase == 0 ? "KosmicKrisp: deriving the pipelines from the game files..."
-                : replayText(compiled: Int(349_971 * (wanted - phasedFraction(seconds, phase: 1, own: 0)) / max(1 - phasedFraction(seconds, phase: 1, own: 0), 0.01)),
-                             total: 349_971, note: "KosmicKrisp")
-        }
-        busy = true
-        refresh() // "Skip and play", Rebuild off
-        showStep(.measured(text, wanted))
-    }
-
     /// `--preview-idle <step>[,<passes kept>]` in `--preview`: the window idle with a rebuild due that an earlier
     /// run stopped at `<step>` (replay or spreads of the first tier; rest-replay or rest-spreads of the rest on top of an
     /// installed first tier), every step before it kept and, for passes, `<passes kept>` of them: the
@@ -845,31 +737,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
                      metalPresent: state.metalPresent)
     }
 
-    /// The Metal Cache row's inputs with KosmicKrisp in the app (or its preview: `--preview-kk on|steam` show KosmicKrisp's
-    /// folder live): whose folder is live and whether the other one is kept (KosmicKrisp.swift).
-    func metalInputs(_ i: StatusInputs) -> StatusInputs {
-        var i = i
-        if let preview = KosmicKrispFeature.previewState {
-            let kk = ["on", "steam"].contains(preview)
-            i.metalLive = kk ? .kosmicKrisp : .moltenVK; i.liveMetalPresent = kk || i.metalPresent; i.otherMetalKept = kk
-            return i
-        }
-        guard kosmicKrispPresent || liveMetalDriver() != .moltenVK else { return i }
-        let live = liveMetalDriver()
-        i.metalLive = live
-        i.liveMetalPresent = fm.fileExists(atPath: metalCache.path)
-        i.otherMetalKept = fm.fileExists(atPath: keptMetalFolder(live == .moltenVK ? .kosmicKrisp : .moltenVK).path)
-        return i
-    }
-
     func refresh() {
         updateWarnings()
         let status = statusInputs
-        // KosmicKrisp on (in an app that carries it, or its preview): the Shader Cache row shows its cache
-        let kk = (kosmicKrispPresent || KosmicKrispFeature.previewState != nil) && state.gameFound ? kosmicKrispInputs(self) : nil
         setStatus(0, gameStatusRow(status))
-        setStatus(1, shaderCacheStatusRow(status, kosmicKrisp: kk))
-        setStatus(2, metalStatusRow(metalInputs(status)))
+        setStatus(1, shaderCacheStatusRow(status))
+        setStatus(2, metalStatusRow(status))
         // the same conditions as the Dock menu's items (Help.swift, playItem / rebuildItem); Rebuild is also enabled in a
         // copy that cannot rebuild: the click then shows how to get one that can
         let inputs = actionInputs()
@@ -901,8 +774,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
             detail.stringValue = "Starting Dota 2 through Steam..."
         } else {
             detail.stringValue = notice ?? state.heldBack ?? state.levelText ?? state.tierText ?? stalenessWarning()
-                ?? kosmicKrispDueLine(kosmicKrispDueNow(), cache: kosmicKrispCacheState(),
-                                      pipelines: Int(PipelineSetHeader.pipelines(installedSetFile) ?? "") ?? 0)
                 ?? (state.unavailable == nil ? "Ready." : "This copy of the app cannot build the shader caches (\(state.unavailable!)). Press Rebuild shaders for the steps.")
             detail.toolTip = detail.stringValue
         }
@@ -921,36 +792,28 @@ final class Launcher: NSObject, NSApplicationDelegate {
         refresh()
         let force = forceRebuild
         let requested = forceRebuild || tryAgain
-        let job = pendingJob
-        pendingJob = nil
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let fresh = readState(forceRebuild: force) // off the main thread (hashes the cache file); assigned there
-            // the MoltenVK work when it is due and starts now; the KosmicKrisp cache's part is decided after it
             let rebuildNext: Bool = DispatchQueue.main.sync {
                 self.state = fresh
                 self.refresh()
-                var due = self.dueInputs
-                due.kosmicKrisp = false
+                let due = self.dueInputs
                 let mainNow = dueWorkStartsNow(due, autoBuild: self.defaults.bool(forKey: autoBuildKey), requested: requested)
-                return job == nil && mainNow && self.busy && !self.stoppedForGame
+                return mainNow && self.busy && !self.stoppedForGame
             }
-            let jobNext = job != nil && DispatchQueue.main.sync { self.busy && !self.stoppedForGame }
-            var failure = jobNext ? self.runJob(job!) : rebuildNext ? self.runRebuild(forceRebuild: force) : nil
-            if job == nil { failure = self.runKosmicKrispAfterWork(workFailure: failure, ranWork: rebuildNext, fromScratch: force, requested: requested) }
+            let failure = rebuildNext ? self.runRebuild(forceRebuild: force) : nil
             let after = readState()
             DispatchQueue.main.async {
                 if self.skipped { // Skip and play: the stopped work has ended; now the game starts
                     self.skipped = false
                     self.stopping = nil
                     self.workFinished(after)
-                    if jobNext { job?.finished?(failure ?? "stopped") } // a row's own end (never a success here)
                     if !self.terminatePending { self.launchGame() } // Quit after Skip and play: the app ends, no game
                     return
                 }
                 guard !self.launched else { return }
                 if self.stoppedForGame && !self.terminatePending { self.stopping = nil }
                 self.workFinished(after)
-                if jobNext, let finished = job?.finished, !self.terminatePending { finished(failure); return }
                 // not after work that failed or was stopped (nothing due any more is no failure)
                 if autoStartAfter { self.autoStartIfWanted(workFailed: failure != nil && failure != nothingDue) }
                 self.notifyWorkEnd()
@@ -1042,10 +905,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 bar.isIndeterminate = true
                 bar.startAnimation(nil)
             }
-        case .measured(let text, let fraction): // a row's work with its own measure (the app update, KosmicKrisp, Prepare fonts)
-            detail.stringValue = text
-            detail.toolTip = text
-            showRowFraction(fraction)
         case .replaying(let compiled, let total, let note):
             let fraction = min(Double(compiled) / Double(max(total, 1)), 1)
             detail.stringValue = replayText(compiled: compiled, total: total, note: note)
@@ -1104,69 +963,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
         DispatchQueue.main.sync {
             self.lastWorkEnd = end
             self.endProgress() // the timer must not move the bar back after this
-            if failure == nil { self.bar.doubleValue = 1 }
-            if let failure = failure, !isInterruption(failure) { DockProgress.badge("!") } // cleared at the next start
-            self.notice = text
-            self.detail.stringValue = text
-        }
-        return failure
-    }
-
-    /// The KosmicKrisp cache after the shader work, in the same work (owner, 2026-12-02; Help.swift,
-    /// kosmicKrispBuildFollows): on this thread; returns the work's failure, the build's when it ran. Its bar starts at
-    /// 0 % with its own text ("KosmicKrisp: ..."); the text line then has both results, the notification the whole work.
-    func runKosmicKrispAfterWork(workFailure: String?, ranWork: Bool, fromScratch: Bool, requested: Bool) -> String? {
-        let on = kosmicKrispPresent && defaults.bool(forKey: kosmicKrispKey)
-        guard on, workFailure == nil || workFailure == nothingDue,
-              DispatchQueue.main.sync(execute: { self.busy && !self.stoppedForGame }) else { return workFailure }
-        let now = readState() // after the work: whether the MoltenVK caches are installed with nothing due for them
-        let ready = storedStamp() != nil && now.rebuildReason == nil && now.updateDue == nil && !now.levelPlan.isPutBack
-        let kk = kosmicKrispDueNow()
-        guard kosmicKrispBuildFollows(on: on, due: kk.due, heldBack: kk.heldBack, mainReady: ready, workFailure: workFailure,
-                                      fromScratch: fromScratch, autoBuild: defaults.bool(forKey: autoBuildKey), requested: requested) else {
-            if kk.due && !ready { log("kosmickrisp: its cache is due, but the shader caches are not ready; not built") }
-            return workFailure
-        }
-        let (workText, workEnd) = DispatchQueue.main.sync { (ranWork && workFailure == nil ? self.notice : nil, self.lastWorkEnd) }
-        log("kosmickrisp: building its cache after the shader work (\(kk.due ? "due" : "rebuild from scratch"))")
-        let started = Date()
-        let failure = runJob(RowJob(title: "Building the KosmicKrisp cache...", run: buildKosmicKrispCache,
-                                    notice: { failure, seconds in
-                                        kosmicKrispNotice(failure: failure, seconds: seconds,
-                                                          bytes: folderBytes(kosmicKrispMesaDir(kosmicKrispStored()?["driver"] ?? "-")),
-                                                          before: workText) }))
-        // the notification covers the whole work (runJob's beginProgress dropped the work's own end)
-        let seconds = (workEnd?.seconds ?? 0) + Date().timeIntervalSince(started)
-        let end = WorkEnd(failure: failure.map { "the KosmicKrisp cache: \($0)" }, ran: workEnd?.ran ?? .rebuild, seconds: seconds,
-                          interruption: failure.map(isInterruption) ?? false)
-        DispatchQueue.main.sync { self.lastWorkEnd = end }
-        return failure
-    }
-
-    /// Starts a row's work (KosmicKrisp.swift) as the window's work: the bar, the Dock bar, Skip and play, Quit and the
-    /// game watcher stop it as they stop the rebuild. Not when work runs or a stop ends (the row's sheet says so first).
-    func startJob(_ job: RowJob) {
-        guard !busy, stopping == nil else { return }
-        pendingJob = job
-        startWork(autoStartAfter: false)
-    }
-
-    /// A row's work on this thread; returns its failure (nil: done). Its text line at the end comes from the job.
-    func runJob(_ job: RowJob) -> String? {
-        DispatchQueue.main.sync {
-            self.beginProgress()
-            self.bar.doubleValue = 0
-            self.detail.stringValue = job.title
-        }
-        let started = Date()
-        let result = job.run { step in DispatchQueue.main.async { self.showStep(step) } }
-        let failure = result == "stopped" && DispatchQueue.main.sync(execute: { self.stoppedForGame }) ? gameStartedDuringWork : result
-        let seconds = Int(Date().timeIntervalSince(started))
-        log("\(job.title) \(failure.map { "ended: \($0)" } ?? "done") after \(seconds) s")
-        guard DispatchQueue.main.sync(execute: { self.busy }) else { return failure ?? "stopped" } // Skip and play
-        let text = job.notice(failure, seconds)
-        DispatchQueue.main.sync {
-            self.endProgress()
             if failure == nil { self.bar.doubleValue = 1 }
             if let failure = failure, !isInterruption(failure) { DockProgress.badge("!") } // cleared at the next start
             self.notice = text
@@ -1238,11 +1034,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
             let url = "steam://rungameid/\(dotaAppID)"
             notice = nil
             log("launch: open \(url)")
-            // Apple's Metal folder for the driver the game starts on, when this app knows it (KosmicKrisp.swift)
-            if let want = metalDriverForWindowStart(kosmicKrispOn: UserDefaults.standard.bool(forKey: kosmicKrispKey),
-                                                    present: kosmicKrispPresent, launchOption: SteamLaunchOption.state()) {
-                metalFolderForStart(want)
-            }
             let before = metalLibraryBytes()
             run("/usr/bin/open", [url])
             if let expected = pendingFirstStart() { watchFirstStart(expected: expected, base: before); return }
@@ -1370,27 +1161,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 }
 
-// MARK: - The game's start with the experimental options (launch-option mode)
-
-/// Launch-option mode: this process becomes the game's command (execv), so Steam keeps tracking the game. With an
-/// experimental option taking effect (KosmicKrisp.swift, TextLibs.swift) the command is game-launch, which starts the
-/// game as dota.sh does with their folders first; otherwise Steam's command as it came. Does not return.
 func becomeGame(_ steamCommand: [String]) -> Never {
-    // the launch settings (LaunchSettings.swift): their arguments merged into Steam's command, their environment set
-    // here, so the game process (Steam's command or game-launch, which keeps the environment) gets both
-    let settings = currentLaunchSettings()
-    let command = launchCommandWithSettings(steamCommand, settings)
-    if steamGameCommand(steamCommand) != nil {
-        if let line = launchSettingsLog(settings) { log(line) }
-        for (name, value) in launchSettingsEnvironment(settings) { setenv(name, value, 1) }
-    } else if settings.anyOn { log("launch settings: Steam's command does not start with dota.sh or the game binary; nothing added") }
-    var program = gameLaunchCommand(command, viaSteamOption: true) ?? command
-    // Apple's Metal folder of the driver the game starts on (KosmicKrisp.swift); KosmicKrisp's not in place: MoltenVK
-    let onKosmicKrisp = program.count > 2 && program[0] == gameLauncher.path && program[2] != "-"
-    if !metalFolderForStart(onKosmicKrisp ? .kosmicKrisp : .moltenVK) && onKosmicKrisp {
-        log("kosmickrisp: its Metal folder could not be put in place; the game starts on MoltenVK")
-        program = gameLaunchCommand(command, viaSteamOption: true, kosmicKrisp: false) ?? command
-    }
+    let program = steamCommand // Pass Steam’s exact command through without modifying arguments or libraries.
     log("launch: \(program.joined(separator: " "))")
     var arguments: [UnsafeMutablePointer<CChar>?] = program.map { strdup($0) }
     arguments.append(nil)
@@ -1411,20 +1183,9 @@ func otherCopyOfAppRuns() -> Bool {
     return run("/usr/bin/pgrep", ["-x", name]).output.split(whereSeparator: \.isNewline).contains { $0.trimmingCharacters(in: .whitespaces) != own }
 }
 
-/// The program and arguments the app becomes instead of Steam's %command% when KosmicKrisp, the text libraries or both
-/// take effect: game-launch with the game folder, the shim's run folder or "-", the text libraries' folder or "-", and
-/// the game's arguments. nil: neither takes effect, and the app starts Steam's command unchanged. Each option logs why it
-/// does not take effect when it is on (kosmicKrispRunFolder, textLibsFolder).
-func gameLaunchCommand(_ command: [String], viaSteamOption: Bool, kosmicKrisp: Bool = true) -> [String]? {
-    let shim = kosmicKrisp ? kosmicKrispRunFolder(command, viaSteamOption: viaSteamOption) : nil
-    let libraries = textLibsFolder(command, viaSteamOption: viaSteamOption)
-    guard shim != nil || libraries != nil, let (game, arguments) = steamGameCommand(command) else { return nil }
-    return gameLaunchArguments(launcher: gameLauncher.path, game: game, shim: shim?.path, libraries: libraries?.path, arguments: arguments)
-}
-
 // MARK: - Without a window (maintenance and tests)
 
-/// The no-window work (--rebuild, --update, --kosmickrisp build) has no window to watch for the game: this does, every
+/// The no-window work (--rebuild, --update) has no window to watch for the game: this does, every
 /// 2 s as the window's watcher. When Dota 2 appears the helpers end and the work stops at its next step (finished steps
 /// are kept), as in the window.
 func stopWorkWhenGameAppears() {
@@ -1439,10 +1200,10 @@ func stopWorkWhenGameAppears() {
     }
 }
 
-let usage = "usage: Dota2Launcher [--quiet] [game command...]   (the window; --after-update: opened by the app's update)\n" +
+let usage = "usage: Dota2Launcher [--quiet] [game command...]   (the window)\n" +
     "       Dota2Launcher --preview   (the window with no side effect: nothing starts; for review)\n" +
     "       Dota2Launcher --info | --rebuild   (no window; the rebuild derives the pipelines from the game files and\n" +
-    "       installs the first tier: about 12 min, about half an hour at shader quality 1; the full set is the window's\n" +
+    "       installs the first tier: duration depends on the Mac; the full set is the window's\n" +
     "       \"Build the full set\")\n" +
     "       Dota2Launcher --prepare   (Invoker export and rules only: no replay, nothing installed)\n" +
     "       Dota2Launcher --repair   (put back the shader cache the last rebuild installed, if it changed)\n" +
@@ -1461,30 +1222,12 @@ let usage = "usage: Dota2Launcher [--quiet] [game command...]   (the window; --a
     "       (level 3 against scratch copies, for test V1; Update.swift)\n" +
     "       Dota2Launcher --tier-run <replay helper> <derive folder> <out folder> [--first-only]   (the first tier, then\n" +
     "       the rest, against scratch copies, for measurements; Invoker.swift)\n" +
-    "       Dota2Launcher --kosmickrisp [build]   (the experimental KosmicKrisp cache's state; with build: build it, as\n" +
-    "       Rebuild shaders does after the shader work while the option is on; KosmicKrisp.swift)\n" +
-    "       Dota2Launcher --metal [mvk|kk]   (Apple's Metal cache per driver: whose folder is live, which is kept; with a\n" +
-    "       driver: put its folder in place, as the KosmicKrisp switch does; KosmicKrisp.swift)\n" +
-    "       Dota2Launcher --textlibs [prepare [<file>]]   (the experimental text libraries: the setting, Dota 2's files\n" +
-    "       against known.txt, the bundled paths; with prepare: Prepare fonts, as its button does, into <file> for tests;\n" +
-    "       TextLibs.swift, FontsDerive.swift)\n" +
-    "       Dota2Launcher --update-check   (asks github.com for the latest release: this version, the latest, and whether\n" +
-    "       the window could install it; exit 0 also offline; installs nothing; AppUpdate.swift)\n" +
-    "       Dota2Launcher --data <dir> --update-from <release.json> <zip> [fail-swap]   (tests only: the window's install\n" +
-    "       from a local zip and a release record, then the new version's --info; never in /Applications)\n" +
     "       Folders, for tests (before or after a command): --data <dir> --game-dir <dir> --steam-dir <dir>\n" +
     "       --metal-cache <dir>; removing the shader caches needs all four or none\n" +
     "       With --preview: --preview-open 0|1, --preview-work <fraction>[,<step>], --preview-idle <step>[,<passes>],\n" +
     "       --preview-firststart <fraction>|-, --preview-option, --preview-notify <which>, --preview-help <which>,\n" +
-    "       --preview-kk notbuilt|stale|built|on|steam|nocaches (the KosmicKrisp row in that state),\n" +
-    "       --preview-job kk|fonts[,<fraction>] (a row job's bar and percent: KosmicKrisp's build, Prepare fonts),\n" +
-    "       --preview-textlibs off|on|prepared|steam|changed|nogame (the text libraries' row in that state),\n" +
-    "       --preview-launchoption set|othercopy|notset|othercommand|unknown (what Steam's launch option holds),\n" +
-    "       --preview-launchsettings off|on|steamthreads (the Launch settings group with sample choices; steamthreads:\n" +
-    "       Steam's options hold -threads 6),\n" +
     "       --preview-screen-height <points> (the screen's usable height: the sections scroll when they do not fit),\n" +
-    "       --preview-warn lowpower,memory,thermal,refresh (sample pre-flight warnings),\n" +
-    "       --preview-update latest|available|failed|never|installing (the app menu's update items and the window's line, sample values)"
+    "       --preview-warn lowpower,memory,thermal,refresh (sample pre-flight warnings)"
 
 /// The text of the replay's progress, for the window and the command line: short enough for the window's line with the
 /// rest's eight-digit counts at level 1 (the line is cut in the middle, which would hide the pass number).
@@ -1550,70 +1293,12 @@ func commandLine(_ action: String) -> Never {
             case .preparing(let text): print(text)
             case .replaying(let compiled, let total, let note):
                 if last < 0 || (compiled == 0 && last > 0) || compiled - last >= 100_000 { print(replayText(compiled: compiled, total: total, note: note)); last = compiled }
-            case .step, .measured: break // the window's overall bar only
+            case .step: break // the window's overall bar only
             }
         }
         if failure == nothingDue { print("nothing due"); exit(0) }
         print(failure.map { "\(action == "--update" ? "update" : "rebuild") failed: \($0)" }
               ?? (action == "--update" ? "done; shader cache \(fileSize(liveBlob)) bytes; stamp: \(storedStamp()?.text ?? "-")" : "rebuilt; installed \(fileSize(liveBlob)) bytes"))
-        exit(failure == nil ? 0 : 1)
-    case "--metal": // Apple's Metal cache per driver (KosmicKrisp.swift): the folders; with mvk or kk the swap (a cut one finished first)
-        func show() {
-            let live = liveMetalDriver()
-            print("live: \(live.name)'s folder (\(fm.fileExists(atPath: metalCache.path) ? "\(folderBytes(metalCache)) bytes" : "absent")) at \(metalCache.path)")
-            for d in MetalDriver.allCases where d != live {
-                let kept = keptMetalFolder(d)
-                print("kept: \(d.name)'s \(fm.fileExists(atPath: kept.path) ? "\(folderBytes(kept)) bytes at \(kept.path)" : "none")")
-            }
-            if fm.fileExists(atPath: metalSwapFile.path) { print("a cut swap is recorded: \((try? String(contentsOf: metalSwapFile, encoding: .utf8)) ?? "?")") }
-            print("resting: \(metalRestingNow().name)'s (the KosmicKrisp switch \(UserDefaults.standard.bool(forKey: kosmicKrispKey) ? "on" : "off"))")
-        }
-        guard let which = arguments.first else { show(); exit(0) }
-        guard let want = MetalDriver(rawValue: which) else { print("usage: Dota2Launcher --metal [mvk|kk]"); exit(2) }
-        if let refused = launchFlags.partialFolders { print(refused); exit(2) }
-        lockForCommand()
-        let failure = ensureMetalFolder(want, why: "--metal")
-        print(failure.map { "failed: \($0)" } ?? "\(want.name)'s folder in place")
-        show()
-        exit(failure == nil ? 0 : 1)
-    case "--kosmickrisp": // the experimental KosmicKrisp option's cache (KosmicKrisp.swift): its state, and with "build" the build
-        guard kosmicKrispPresent else { print("this copy of the app has no KosmicKrisp driver (make kosmickrisp)"); exit(2) }
-        let cache = kosmicKrispCacheState()
-        print("kosmickrisp: option \(UserDefaults.standard.bool(forKey: kosmicKrispKey) ? "on" : "off"); cache \(cache); stored \(kosmicKrispStored().map(kosmicKrispStampText) ?? "-"); now \(kosmicKrispKeyNow().map(kosmicKrispStampText) ?? "-")")
-        print("kosmickrisp: Steam's launch option \(launchOptionReportText(SteamLaunchOption.state(wait: true)))")
-        guard arguments.first == "build" else { exit(0) }
-        stopWorkWhenGameAppears()
-        var last = -1
-        let started = Date()
-        let failure = buildKosmicKrispCache { step in
-            switch step {
-            case .preparing(let text): print(text)
-            case .replaying(let compiled, let total, let note):
-                let percent = compiled * 100 / max(total, 1)
-                if percent / 10 != last / 10 { print(replayText(compiled: compiled, total: total, note: note)); last = percent }
-            case .measured(let text, let fraction): // the build's one overall percent (PhaseTicker): a line per 10%
-                let percent = Int(fraction * 100)
-                if percent / 10 != last / 10 { print("\(percentText(fraction)) \(text)"); last = percent }
-            case .step: break
-            }
-        }
-        print(kosmicKrispNotice(failure: failure, seconds: Int(Date().timeIntervalSince(started)), bytes: folderBytes(kosmicKrispMesaDir(kosmicKrispStored()?["driver"] ?? "-"))))
-        exit(failure == nil ? 0 : 1)
-    case "--textlibs": // the experimental text libraries (TextLibs.swift): the setting, the match, the paths; read-only;
-        // with "prepare [<file>]": Prepare fonts, as the row's button does (into <file> in place of the pre-warm's file, for tests);
-        // with "check": the app's own check of the libraries against changed game files now (textLibsCheckCommand)
-        print(textLibsReport())
-        guard textLibsPresent else { exit(2) }
-        if arguments.first == "check" { exit(textLibsCheckCommand()) }
-        guard arguments.first == "prepare" else { exit(0) }
-        if isRunning("dota2") { print("prepare fonts: quit Dota 2 first"); exit(1) }
-        stopWorkWhenGameAppears()
-        let started = Date()
-        let failure = prepareFonts(output: arguments.dropFirst().first ?? textLibsFontsSeenFile) { step in
-            if case .preparing(let text) = step { print(text) }
-        }
-        print(prepareFontsNotice(failure: failure, seconds: Int(Date().timeIntervalSince(started)), learned: PrepareFonts.counts.learned,
-                                 derived: PrepareFonts.counts.derived))
         exit(failure == nil ? 0 : 1)
     case "--prepare": // Invoker without the replay: export (changed entries only) and the rules, no writes to the game
         if let reason = invokerUnavailable() { print("Invoker unavailable: \(reason)"); exit(2) }
@@ -1776,7 +1461,7 @@ func incrementalCommand(_ action: String) -> Never {
             case .preparing(let text): print(text)
             case .replaying(let compiled, let total, let note):
                 if last < 0 || (compiled == 0 && last > 0) || compiled - last >= 20_000 { print(replayText(compiled: compiled, total: total, note: note)); last = compiled }
-            case .step, .measured: break // the window's overall bar only
+            case .step: break // the window's overall bar only
             }
         }, quarantine: { hashes, pairs in print("quarantine: \(pairs.count) shader pairs, \(hashes.count) pipelines: \(pairs)") })
         try? fm.removeItem(at: work)
@@ -1808,7 +1493,7 @@ func incrementalCommand(_ action: String) -> Never {
             case .preparing(let text): print(text)
             case .replaying(let compiled, let total, let note):
                 if last < 0 || (compiled == 0 && last > 0) || compiled - last >= 100_000 { print(replayText(compiled: compiled, total: total, note: note)); last = compiled }
-            case .step, .measured: break // the window's overall bar only
+            case .step: break // the window's overall bar only
             }
         }
         let replayer = URL(fileURLWithPath: replayerPath), database = dir.appendingPathComponent("invoker.foz")
@@ -1855,15 +1540,11 @@ while let first = arguments.first, first.hasPrefix("--") {
     arguments.removeFirst()
     switch first {
     case "--quiet": quiet = true
-    case "--after-update": afterUpdate = true // keep accepting it: every older version relaunches its update with it
     case "--preview": // the window with no side effect (Launcher.startPreview); no window restoration either
         previewMode = true
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
-    case "--info", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint", "--plan", "--diff", "--delta-run", "--tier-run",
-         "--kosmickrisp", "--metal", "--textlibs":
+    case "--info", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint", "--plan", "--diff", "--delta-run", "--tier-run":
         commandLine(first)
-    case "--update-check", "--update-from": // the app's own update (AppUpdate.swift): the check; the install test, with --data only
-        appUpdateCommand(first, arguments)
     case "--system", "--system-json": // read-only Mac facts and one sample, optionally of a process (SystemInfo.swift)
         let facts = readSystemFacts()
         let sample = SystemSampler.sample(pid: arguments.first.flatMap { Int32($0) })

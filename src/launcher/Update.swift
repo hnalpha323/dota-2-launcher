@@ -420,7 +420,7 @@ func readStaleness() -> (staleness: Staleness, build: String, learned: String)? 
 func stalenessWarning() -> String? {
     guard let s = readStaleness()?.staleness, s.warns() else { return nil }
     return "This Dota update uses \(s.newFamilies.count) kind\(s.newFamilies.count == 1 ? "" : "s") of shaders that this version of the app does not know " +
-        "(\(s.newMaterials) materials). New effects may stutter the first time they appear. A newer Dota 2 Launcher may cover them."
+        "(\(s.newMaterials) materials). New effects may stutter the first time they appear. The built-in engine table may need updating."
 }
 
 /// The "Engine table" line of System Info.
@@ -840,16 +840,14 @@ func runDueWork(forceRebuild: Bool = false, approved: CacheState? = nil,
     guard let held = lock else { return lockFailure }
     defer { held.release() }
     recoverInterruptedPutBack()
-    recoverMetalSwap()
     let state = readState(forceRebuild: forceRebuild)
     guard dueWorkKind(state) != nil else { return nothingDue }
     // the window decided on `approved` (automatic rebuilds on or off, Try again): other work due now is decided anew
     if let approved = approved, dueWorkKind(approved) != dueWorkKind(state) { return otherWorkDue }
-    // the work replays through MoltenVK into Apple's cache: MoltenVK's folder in place (KosmicKrisp.swift), the resting
-    // one back after it
-    if let failure = ensureMetalFolder(.moltenVK, why: "the shader work") { return failure }
-    // (not after a stop: Skip and play or Quit, the game may be starting; its start puts its folder in place)
-    defer { if !Work.stopped && !isRunning("dota2") { ensureMetalFolder(metalRestingNow(), why: "after the shader work") } }
+    guard !isRunning("dota2") else { return "Quit Dota 2 first." }
+    guard radeonIndex(report: true) != nil else {
+        return "AMD Radeon Pro 5500M (1002:7340) unavailable. Check the display connection and launcher.log."
+    }
     // only a changed hint: the update check; everything else goes through rebuildCaches (put-back, blob, rebuild)
     let update = state.updateDue != nil && state.rebuildReason == nil && !state.restoreBlob && !state.levelPlan.isPutBack
     let key = failureKey(currentStamp(macos: macOSBuild(), list: nil))

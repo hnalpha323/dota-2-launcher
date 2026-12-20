@@ -40,9 +40,7 @@ struct DisplayFacts: Codable {
 struct SystemFacts: Codable {
     var macOSVersion: String
     var chip: String
-    var performanceCores: Int
-    var efficiencyCores: Int
-    var gpuCores: Int?
+    var physicalCores: Int
     var physicalMemoryBytes: UInt64
     var gpuName: String?
     var gpuRecommendedMaxWorkingSetBytes: UInt64?
@@ -69,28 +67,6 @@ func sysctlInt(_ name: String) -> Int64? {
     return size == 4 ? Int64(Int32(truncatingIfNeeded: value)) : value
 }
 
-/// Performance and efficiency core counts from the per-level sysctls (perflevel0 is the fastest).
-func coreCounts() -> (performance: Int, efficiency: Int) {
-    let levels = Int(sysctlInt("hw.nperflevels") ?? 1)
-    var performance = 0, efficiency = 0
-    for level in 0..<max(levels, 1) {
-        let count = Int(sysctlInt("hw.perflevel\(level).physicalcpu") ?? 0)
-        let name = sysctlString("hw.perflevel\(level).name") ?? (level == 0 ? "Performance" : "Efficiency")
-        if name.lowercased().hasPrefix("eff") { efficiency += count } else { performance += count }
-    }
-    if performance + efficiency == 0 { performance = Int(sysctlInt("hw.physicalcpu") ?? 0) }
-    return (performance, efficiency)
-}
-
-/// GPU core count from the GPU driver's IORegistry entry (public IOKit; Apple Silicon only).
-func gpuCoreCount() -> Int? {
-    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"))
-    guard service != 0 else { return nil }
-    defer { IOObjectRelease(service) }
-    let value = IORegistryEntryCreateCFProperty(service, "gpu-core-count" as CFString, kCFAllocatorDefault, 0)
-    return (value?.takeRetainedValue() as? NSNumber)?.intValue
-}
-
 func metalFXSupport(_ device: MTLDevice?) -> (spatial: Bool, temporal: Bool, interpolation: Bool) {
     guard let device = device else { return (false, false, false) }
     var result = (spatial: false, temporal: false, interpolation: false)
@@ -99,9 +75,7 @@ func metalFXSupport(_ device: MTLDevice?) -> (spatial: Bool, temporal: Bool, int
         result.spatial = MTLFXSpatialScalerDescriptor.supportsDevice(device)
         result.temporal = MTLFXTemporalScalerDescriptor.supportsDevice(device)
     }
-    if #available(macOS 26.0, *) {
-        result.interpolation = MTLFXFrameInterpolatorDescriptor.supportsDevice(device)
-    }
+    // The macOS 26 frame interpolator is unavailable on this Intel target.
     #endif
     return result
 }
@@ -131,13 +105,13 @@ func readDisplays() -> [DisplayFacts] {
 
 /// One-shot facts about this Mac.
 func readSystemFacts() -> SystemFacts {
-    let device = MTLCreateSystemDefaultDevice()
-    let cores = coreCounts()
+    let device = MTLCopyAllDevices().first { $0.name.contains("5500M") }
+    let cores = Int(sysctlInt("hw.physicalcpu") ?? 0)
     let fx = metalFXSupport(device)
     return SystemFacts(
         macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
         chip: sysctlString("machdep.cpu.brand_string") ?? "unknown",
-        performanceCores: cores.performance, efficiencyCores: cores.efficiency, gpuCores: gpuCoreCount(),
+        physicalCores: cores,
         physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory,
         gpuName: device?.name, gpuRecommendedMaxWorkingSetBytes: device?.recommendedMaxWorkingSetSize,
         gpuHasUnifiedMemory: device?.hasUnifiedMemory,
@@ -283,8 +257,7 @@ private func mib(_ bytes: UInt64) -> String { String(format: "%.0f MB", Double(b
 func systemReportText(_ facts: SystemFacts, _ sample: SystemSample) -> String {
     var lines = [
         "macOS: \(facts.macOSVersion)",
-        "chip: \(facts.chip), \(facts.performanceCores) performance + \(facts.efficiencyCores) efficiency cores" +
-            (facts.gpuCores.map { ", \($0) GPU cores" } ?? ""),
+        "chip: \(facts.chip), \(facts.physicalCores) physical cores",
         "memory: \(gib(facts.physicalMemoryBytes))" +
             (facts.gpuRecommendedMaxWorkingSetBytes.map { ", GPU recommended working set \(gib($0))" } ?? ""),
         "GPU: \(facts.gpuName ?? "none")\(facts.gpuHasUnifiedMemory == true ? " (unified memory)" : "")",
@@ -404,7 +377,7 @@ final class SystemRows: FlippedView {
         } else {
             set("Display", "unknown")
         }
-        set("Memory", "\(gib(facts.physicalMemoryBytes))" + (facts.gpuRecommendedMaxWorkingSetBytes.map { ", GPU up to \(gib($0))" } ?? ""))
+        set("Memory", "\(gib(facts.physicalMemoryBytes))" + (facts.gpuRecommendedMaxWorkingSetBytes.map { ", GPU recommended working set \(gib($0))" } ?? ""))
         set("Pressure", "\(sample.memoryPressure.rawValue), \(gib(sample.compressedBytes)) compressed" +
             (sample.swapUsedBytes == 0 ? "" : ", swap \(gib(sample.swapUsedBytes))"))
         let power = ["ac": "power adapter", "battery": "battery", "ups": "UPS"][sample.powerSource.rawValue] ?? "power unknown"

@@ -1,0 +1,25 @@
+diff --git a/cli/device.cpp b/cli/device.cpp
+index 05e6e73..66b307c 100644
+--- a/cli/device.cpp
++++ b/cli/device.cpp
+@@ -393,7 +393,7 @@ bool VulkanDevice::init_device(const Options &opts)
+ 
+ 	if (opts.device_index >= 0)
+ 	{
+-		if (size_t(opts.device_index) >= gpus.size())
++		if (size_t(opts.device_index) >= gpu_count)
+ 		{
+ 			LOGE("Device index %d is out of range, only %u devices on system.\n",
+ 			     opts.device_index, unsigned(gpus.size()));
+@@ -405,6 +405,11 @@ bool VulkanDevice::init_device(const Options &opts)
+ 		gpu = gpus.front();
+ 
+ 	vkGetPhysicalDeviceProperties(gpu, &gpu_props);
++	if (gpu_props.vendorID != 0x1002 || gpu_props.deviceID != 0x7340)
++	{
++		LOGE("Refusing replay on %s, expected AMD 1002:7340.\n", gpu_props.deviceName);
++		return false;
++	}
+ 	LOGI("Chose GPU:\n");
+ 	LOGI("  name: %s\n", gpu_props.deviceName);
+ 	LOGI("  apiVersion: %u.%u.%u\n",

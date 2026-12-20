@@ -395,13 +395,10 @@ struct LaunchFlags: Equatable {
     static let folderNames = ["--data", "--game-dir", "--steam-dir", "--metal-cache"]
     /// With a value each, but --preview-option.
     static let previewNames = ["--preview-open", "--preview-work", "--preview-idle", "--preview-firststart", "--preview-option",
-                               "--preview-notify", "--preview-help", "--preview-kk", "--preview-textlibs", "--preview-warn",
-                               "--preview-launchoption", "--preview-screen-height", "--preview-update", "--preview-job",
-                               "--preview-launchsettings"]
+                               "--preview-notify", "--preview-help", "--preview-warn", "--preview-screen-height"]
     /// The commands: what follows one is its arguments (and may still hold flags).
     static let commands = ["--info", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint",
-                           "--plan", "--diff", "--delta-run", "--tier-run", "--kosmickrisp", "--metal", "--textlibs", "--system", "--system-json", "--help",
-                           "--update-check", "--update-from"]
+                           "--plan", "--diff", "--delta-run", "--tier-run", "--system", "--system-json", "--help"]
 
     var folders: [String: String] = [:]
     var preview: [String: String] = [:]
@@ -1550,7 +1547,7 @@ func tierOnlyText(_ s: TierState) -> String {
 
 /// The words of the window's "Build the full set" row (Advanced settings).
 func fullSetNote() -> String {
-    "The rebuild installs the shaders Dota draws most (about a fifth of all it may draw). In our tests that was as smooth " +
-        "as the full set, so the app stops there. The full set adds the rarer ones: about \(tierEstimate(quality: 0).rest.dropFirst(6)) " +
+    "The rebuild installs the shaders Dota draws most (about a fifth of all it may draw). On the upstream M4 Pro this was as smooth " +
+        "as the full set. M4 Pro timings for the rest are about \(tierEstimate(quality: 0).rest.dropFirst(6)) " +
         "more at shader quality 0, about \(tierEstimate(quality: 1).rest.dropFirst(6)) at shader quality 1, with Dota closed."
 }

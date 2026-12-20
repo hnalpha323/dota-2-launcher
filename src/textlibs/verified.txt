@@ -1,5 +1,0 @@
-# Sets of the five rebuilt libraries that passed src/textlibs/verify.sh against the game (the files in known.txt).
-# One line per set: the first 16 hex digits of the SHA-256 over `shasum -a 256` of the libraries in libraries.txt order,
-# then where it was built. build.sh gives a build with one of these sets the tracked known.txt.
-c278d853be994838 Xcode 27.2 (Apple clang 21.0.0), macOS 27.2 SDK, checked 2026-12-01 on Dota 2 build 6998
-4eb86fcf3f4e3771 GitHub runner macos-26-arm64, Xcode 26.6 (Apple clang 21.0.0, clang-2100.1.1.101), macOS 26.5 SDK, checked 2026-12-02 on Dota 2 build 6998
