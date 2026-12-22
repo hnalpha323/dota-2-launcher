@@ -10,13 +10,14 @@
   Original <a href="https://github.com/vprodan/dota-2-launcher">Dota 2 Launcher</a> by <a href="https://github.com/vprodan">Vadym Prodan (vprodan)</a> and contributors
 </p>
 <p align="center">
-  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip"><img src="docs/images/download-intel.svg" width="326" height="50" alt="Download Dota 2 Launcher 1.3.0 for Intel Mac (ZIP)"></a><br>
-  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.3.0">Version 1.3.0</a> · 71.4 MiB · <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip.sha256">SHA-256</a>
+  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.4.0/Dota2LauncherIntel-1.4.0.zip"><img src="docs/images/download-intel.svg" width="326" height="50" alt="Download Dota 2 Launcher 1.4.0 for Intel Mac (ZIP)"></a><br>
+  <a href="https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.4.0">Version 1.4.0</a> · 71.5 MiB · <a href="https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.4.0/Dota2LauncherIntel-1.4.0.zip.sha256">SHA-256</a>
 </p>
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#first-launch">First launch</a> ·
   <a href="#everyday-use">Everyday use</a> ·
+  <a href="#temperature-reports">Temperature reports</a> ·
   <a href="#performance">Performance</a> ·
   <a href="#uninstall">Uninstall</a>
 </p>
@@ -34,21 +35,21 @@ With Dota closed, the launcher builds the MoltenVK and Metal caches from your ga
 
 ## Install
 
-1. [Download Dota2LauncherIntel-1.3.0.zip](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip). No GitHub account is required.
+1. [Download Dota2LauncherIntel-1.4.0.zip](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.4.0/Dota2LauncherIntel-1.4.0.zip). No GitHub account is required.
 2. Quit the launcher and Dota. Unzip the download and drag **Dota 2 Launcher Intel.app** into Applications. If upgrading, replace the old app and keep your existing cache.
 3. Control-click the app and choose **Open**. The app is signed ad hoc and has no Apple notarization. If blocked, dismiss the warning and use **System Settings → Privacy & Security → Open Anyway** only if you trust the build. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
 <details>
 <summary><strong>Verify the download</strong></summary>
 
-Download the [checksum file](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.3.0/Dota2LauncherIntel-1.3.0.zip.sha256) to the same folder as the ZIP. In Terminal, run the following commands if both files are in Downloads.
+Download the [checksum file](https://github.com/hnalpha323/dota-2-launcher/releases/download/intel-v1.4.0/Dota2LauncherIntel-1.4.0.zip.sha256) to the same folder as the ZIP. In Terminal, run the following commands if both files are in Downloads.
 
 ```sh
 cd ~/Downloads
-shasum -a 256 -c Dota2LauncherIntel-1.3.0.zip.sha256
+shasum -a 256 -c Dota2LauncherIntel-1.4.0.zip.sha256
 ```
 
-Look for `Dota2LauncherIntel-1.3.0.zip: OK`. If the checksum fails, discard the ZIP and download it again from the [release page](https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.3.0).
+Look for `Dota2LauncherIntel-1.4.0.zip: OK`. If the checksum fails, discard the ZIP and download it again from the [release page](https://github.com/hnalpha323/dota-2-launcher/releases/tag/intel-v1.4.0).
 
 </details>
 
@@ -93,8 +94,28 @@ Open Spotlight with <kbd>⌘</kbd> + <kbd>Space</kbd>, type **Dota 2 Launcher In
 | **Build the shader caches automatically** | Reuses valid caches and starts any work due after updates. |
 | **Start Dota 2 automatically** | Opens Dota after the check or a successful build. Enable the first setting too so required builds run before play. |
 | **Close the app after Dota starts** | Leave this off for automatic Vulkan merges after play. Closing the launcher skips the merge for that session. |
+| **Record temperatures while Dota runs** | On by default under **Advanced settings**. Changes apply to the next session. |
 
 Hold <kbd>Option</kbd> while opening the launcher to skip automatic start once.
+
+### Temperature reports
+
+**Launch Dota as usual through the launcher.** Recording starts when the launcher detects Dota. Quit the game completely to finish the report. Playing several matches without quitting produces one report. Starting from Steam with the launcher closed skips recording unless you configured the launcher as a Steam launch option.
+
+1. **While playing**, the menu bar shows the hottest CPU core and the macOS CPU speed limit. At 100%, macOS reports no speed cap. Click the reading for Radeon, Thunderbolt, battery and fan readings, where available. Choose **Start New Segment** to compare two parts of a session.
+2. **After quitting**, open **Dota 2 Launcher Intel → Show Temperature Reports** or **Advanced settings → Temperature reports → Show Reports**. Open the newest **HTML** file for charts or the matching **CSV** for readings taken about every three seconds.
+3. **Check the CPU speed limit graph** around the time of a slowdown. The report marks the first of three consecutive readings below 100% and shows the temperatures then. A drop alone cannot identify its cause.
+
+<details>
+<summary><strong>See a sample report</strong></summary>
+
+<img src="docs/images/intel-temperature-report.png" width="790" alt="Simulated report showing a first sustained speed limit at 8 minutes 33 seconds, temperature trends and a comparison of two segments">
+
+This example uses simulated readings.
+
+</details>
+
+Reports stay on your Mac in `~/Library/Application Support/Dota2LauncherIntel/Temperature Reports/`. The monitor writes the CSV as you play. If you want to stop early, choose **Finish Report Now** in the temperature menu. The monitor needs no administrator password or separate app and never changes fan speeds. Once recording starts, it can finish even if you close the launcher. Keep the launcher open for shader merges.
 
 ### Keep shaders after a match
 
@@ -111,7 +132,7 @@ To roll back with Dota closed, choose **Dota 2 Launcher Intel → Undo Last Vulk
 
 A Dota patch that adds no new pipelines can reuse the cache. New pipelines trigger a rebuild because incremental patching is disabled. A macOS update or shader quality change can also require a rebuild. Clicking **Rebuild shaders** when the app is ready forces a fresh build.
 
-<img src="docs/images/intel-settings.png" width="640" alt="System Info and Advanced settings expanded, showing Build the full set and Remove the shader caches">
+<img src="docs/images/intel-settings.png" width="640" alt="Launcher preview with Advanced settings open, including the temperature switch and Show Reports button">
 
 </details>
 
@@ -160,7 +181,7 @@ The benchmark scores ticks 97250–98150. Exclude the first run per cache from w
 
 Quit Dota. Disable automatic building and automatic start. Choose **Advanced settings → Remove the shader caches → Restore the game's file** when offered. This restores Dota’s saved pipeline cache and removes its Metal cache. For an exact rollback, quit the launcher and restore both folders from your backup.
 
-Move **Dota 2 Launcher Intel.app** and `~/Library/Application Support/Dota2LauncherIntel` to the Trash.
+Save any temperature reports you want to keep. Move **Dota 2 Launcher Intel.app** and `~/Library/Application Support/Dota2LauncherIntel` to the Trash.
 
 ## Build from source
 
