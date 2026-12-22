@@ -43,12 +43,13 @@ jobs:
           app="$bundle/Contents/MacOS/Dota2Launcher"
           test "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = io.github.hnalpha323.dota-2-launcher-intel
           test "$(plutil -extract CFBundleIdentifier raw "$h/RebuildShaders.app/Contents/Info.plist")" = com.valvesoftware.dota2
-          for path in "$app" "$h"/{fozsynth,cachetool} "$h/RebuildShaders.app/Contents/MacOS/rebuildshaders" "$h/vrf/Source2Viewer-CLI" "$h"/vrf/*.dylib; do
+          for path in "$app" "$h"/{fozsynth,cachetool,TemperatureMonitor} "$h/RebuildShaders.app/Contents/MacOS/rebuildshaders" "$h/vrf/Source2Viewer-CLI" "$h"/vrf/*.dylib; do
             lipo -archs "$path"
             lipo "$path" -verify_arch x86_64
           done
           for p in game-launch kosmickrisp textlibs textlibs-gate; do test ! -e "$h/$p"; done
           for p in invoker-engine.txt invoker-engine-known.txt invoker-tier.txt licenses/THIRD_PARTY_NOTICES.md VcsExport.dll; do test -s "$r/$p"; done
+          "$h/TemperatureMonitor" --test
           "$app" --help
           for option in --info --system --fingerprint; do "$app" --data "$RUNNER_TEMP/data" "$option"; done
           mkdir -p "$RUNNER_TEMP/empty"

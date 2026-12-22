@@ -10,6 +10,7 @@ The target is a MacBookPro16,1 on Sequoia with an external display connected to 
 | Cache integrity | Block installation, priming and merging if the header version, size, vendor, device or pipeline UUID differs. Keep the game’s bundle identifier on the replay and same-length helper copies only. |
 | Shader reader | Build [VRF 21.1](https://github.com/ValveResourceFormat/ValveResourceFormat/tree/942df5b37ebbde6153f6c488880b91d4bed003e6) with the release settings for osx-x64. Include native libraries and hook support. No trimming or NativeAOT. |
 | Engine table | Preserve the learned Vulkan state and tier tables, their digests and staleness checks. Their coverage may vary by game version and GPU. |
+| Temperature monitor | The launcher starts a bundled accessory when it sees Dota. Quiet and Steam hand-off mode wait up to 180 seconds. The helper follows one user-owned game PID and start time, holds a per-game lock, reads the CPU power limit and SMC sensors every three seconds, and saves a local report on exit. No game hooks, fan writes or network access. |
 | Steam | Remove the driver switch, text libraries, game-launch and launch settings. Avoid the first-run launch option prompt. Play forwards Steam's command unchanged. |
 | Isolation | Use a distinct name, application identifier, data folder and temporary directory. Remove upstream release lookup, installation code and menu. |
 | Benchmark | Use the fixed Steam flags and disable wrappers and injected libraries in bench.sh. Keep the offline, LAN, network sandbox and insecure-mode checks. |

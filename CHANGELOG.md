@@ -2,6 +2,12 @@
 
 > Upstream reference at `facfe92`. See the [Intel README](README.md) for this fork’s build and test instructions. Upstream timings refer to Apple Silicon. The Intel app omits the experimental options and self-updates.
 
+## Intel 1.4.0
+
+- Start a read-only temperature monitor automatically when the launcher detects Dota. It stays separate from shader work and closes when that game process exits.
+- Show the hottest CPU core and the macOS CPU speed limit in the menu bar. Save one local HTML report and CSV per game session, with comparison segments and fan, battery, Radeon and Thunderbolt readings.
+- Open **Show Temperature Reports** in the app menu. **Advanced settings → Temperature reports** controls recording for future sessions. No administrator access or separate installation is needed.
+
 ## Intel 1.3.0
 
 - Merge compatible Vulkan shader libraries saved by Dota after an observed game exit. Keep the working cache available while the helper checks the result.

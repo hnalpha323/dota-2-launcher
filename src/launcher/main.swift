@@ -86,7 +86,11 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
     /// Started by Steam with the game command, or opened on its own (then Steam is asked to start the game).
     var viaSteamOption: Bool { !command.isEmpty }
-    var gameRunning = false
+    var gameRunning = false {
+        didSet {
+            if gameRunning && !oldValue && !quiet && !viaSteamOption { startTemperatureMonitor() }
+        }
+    }
     /// Set from Skip and play or Quit until the stopped work's file step has ended, and while the shader caches are
     /// removed (CleanCache.swift): the text line shows it, the buttons stay off and nothing new starts (counted as work by
     /// Quit, which waits for the file step).
@@ -331,6 +335,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "About \(appName)", action: #selector(showAbout(_:)), keyEquivalent: "").target = self
         if !previewMode && !viaSteamOption {
+            menu.addItem(withTitle: "Show Temperature Reports", action: #selector(showTemperatureReports(_:)), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Undo Last Vulkan Merge…", action: #selector(undoLastMerge(_:)), keyEquivalent: "").target = self
         }
         menu.addItem(.separator())
@@ -1068,6 +1073,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             notice = nil
             log("launch: open \(url)")
             let before = metalLibraryBytes()
+            if quiet { startTemperatureMonitor(waitForGame: true) }
             run("/usr/bin/open", [url])
             if let expected = pendingFirstStart() { watchFirstStart(expected: expected, base: before); return }
             if !stayOpen { exit(0) }
@@ -1105,7 +1111,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         var shown = MonotonicFraction()
         firstStartTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [self] _ in
             let now = metalLibraryBytes(), running = isRunning("dota2")
-            if running { seenGame = true }
+            if running && !seenGame { seenGame = true; gameRunning = true }
             if now > last { last = now; lastGrowth = Date() }
             let done = max(0, now - base)
             let fraction = min(Double(done) / Double(expected), 1)
@@ -1195,6 +1201,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
 }
 
 func becomeGame(_ steamCommand: [String]) -> Never {
+    // The Steam hand-off replaces this process. Let the helper wait for the real game.
+    startTemperatureMonitor(waitForGame: true)
     let program = steamCommand // Pass Steam’s exact command through without modifying arguments or libraries.
     log("launch: \(program.joined(separator: " "))")
     var arguments: [UnsafeMutablePointer<CChar>?] = program.map { strdup($0) }

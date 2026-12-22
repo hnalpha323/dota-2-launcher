@@ -51,7 +51,14 @@ launcher: $(LAUNCHER)/Contents/MacOS/Dota2Launcher $(HELPER)/Contents/MacOS/rebu
 # tool, the pipeline-database helper (fozsynth), Invoker's built-in engine table and tier table, and the shader lister that
 # reads the game files (VcsExport.dll, built by `make vcsexport`; without it the app cannot rebuild, so the
 # build warns). fozmodules and the capture hook are built by `make experiments`, not bundled.
-BUNDLED := $(LAUNCHER)/Contents/Helpers/cachetool $(LAUNCHER)/Contents/Helpers/fozsynth \
+TEMP_SOURCES := temperature/Monitor.m temperature/Report.m
+bin/TemperatureMonitor: $(TEMP_SOURCES) temperature/Report.h
+	@mkdir -p bin
+	xcrun --sdk macosx clang $(filter-out -mmacosx-version-min=%,$(X86)) -mmacosx-version-min=15.0 -fobjc-arc -framework Cocoa -framework IOKit $(TEMP_SOURCES) -o $@
+$(LAUNCHER)/Contents/Helpers/TemperatureMonitor: bin/TemperatureMonitor
+	@mkdir -p $(dir $@) && cp $< $@
+
+BUNDLED := $(LAUNCHER)/Contents/Helpers/TemperatureMonitor $(LAUNCHER)/Contents/Helpers/cachetool $(LAUNCHER)/Contents/Helpers/fozsynth \
 	$(LAUNCHER)/Contents/Resources/invoker-engine.txt $(LAUNCHER)/Contents/Resources/invoker-engine-known.txt \
 	$(LAUNCHER)/Contents/Resources/invoker-tier.txt $(LAUNCHER)/Contents/Helpers/vrf/Source2Viewer-CLI
 bundled: $(BUNDLED)
@@ -135,7 +142,7 @@ readme-icons: launcher/icon.swift launcher/icon.json
 # The version in Info.plist comes from appVersion in launcher/Core.swift (one place).
 APP_VERSION := $(shell sed -n 's/^let appVersion = "\(.*\)"/\1/p' launcher/Core.swift)
 # The app's Swift sources.
-LAUNCHER_SOURCES := main.swift Core.swift CacheMerge.swift MergeStore.swift Invoker.swift Incremental.swift Update.swift SystemInfo.swift Sections.swift FullSet.swift CleanCache.swift Help.swift DockProgress.swift WorkAlert.swift
+LAUNCHER_SOURCES := main.swift Core.swift Temperature.swift CacheMerge.swift MergeStore.swift Invoker.swift Incremental.swift Update.swift SystemInfo.swift Sections.swift FullSet.swift CleanCache.swift Help.swift DockProgress.swift WorkAlert.swift
 # $(1) = app bundle, $(2) = bundle identifier, $(3) = name.
 define LAUNCHER_PLIST
 	@printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' \
@@ -170,7 +177,8 @@ bin/VcsExport.dll: VcsExport.cs
 # delta schedule, failure memory and back-off, the quarantine search, the staleness signal, the lock, the shader
 # quality levels, the first tier's two-step state, the conditions of the window's instructions (launcher/Help.swift); and Invoker's quality rules and tier table rules (tests/rules.cpp). No game, no
 # network, a few seconds; fixtures are written by the tests into a temporary folder.
-test: bin/tests/incremental-tests bin/tests/rules-tests bin/tests/radeon-tests
+test: bin/tests/incremental-tests bin/tests/rules-tests bin/tests/radeon-tests bin/TemperatureMonitor
+	bin/TemperatureMonitor --test
 	bin/tests/radeon-tests
 	bin/tests/incremental-tests
 	bin/tests/rules-tests
